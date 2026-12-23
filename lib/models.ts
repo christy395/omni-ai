@@ -31,7 +31,8 @@ export const MODELS: ModelOption[] = [
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
   openai: "OpenAI",
-  xai: "xAI · Grok",\n  gemini: "Google Gemini",
+  xai: "xAI · Grok",
+  gemini: "Google Gemini",
   glm: "GLM · Z.ai",
   christy: "Christy AI",
   anthropic: "Anthropic"
