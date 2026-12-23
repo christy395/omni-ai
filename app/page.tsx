@@ -445,7 +445,7 @@ export default function HomePage() {
     return <main className="auth-shell"><div className="auth-card"><div className="auth-mark"><Sparkles size={22} /></div><p className="auth-kicker">OMNI AI WORKSPACE</p><h1>Loading your account</h1><p className="auth-description">Checking your secure sign-in session…</p><div className="auth-spinner"><Loader2 className="spin" size={22} /></div></div></main>;
   }
   if (!supabase) {
-    return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={22} /></div><p className="auth-kicker">ACCOUNT SETUP REQUIRED</p><h1>Connect your database</h1><p className="auth-description">Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to your Vercel environment variables, then redeploy Omni AI.</p><a className="auth-submit auth-link-button" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase <ArrowUpRight size={16} /></a></section></main>;
+    return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={22} /></div><p className="auth-kicker">ACCOUNT SETUP REQUIRED</p><h1>Connect your database</h1><p className="auth-description">Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or legacy NEXT_PUBLIC_SUPABASE_ANON_KEY) to your Vercel environment variables, then redeploy Omni AI.</p><a className="auth-submit auth-link-button" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase <ArrowUpRight size={16} /></a></section></main>;
   }
   if (!session) {
     return (
