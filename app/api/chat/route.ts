@@ -29,7 +29,7 @@ function withinRateLimit(request: NextRequest) {
   return true;
 }
 
-function envFor(provider: ProviderId) {
+function envFor(provider: ProviderId): { key?: string; base?: string; model?: string } {
   switch (provider) {
     case "openai":
       return {
@@ -59,6 +59,8 @@ function envFor(provider: ProviderId) {
       return { key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL };
     case "anthropic":
       return { key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL };
+    default:
+      return {};
   }
 }
 
