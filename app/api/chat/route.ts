@@ -136,7 +136,7 @@ async function callOpenAIResponses(
     : (data?.output || []).flatMap((item: { content?: { type?: string; text?: string }[] }) => item.content || [])
         .filter((part: { type?: string }) => part.type === "output_text" || part.type === "text")
         .map((part: { text?: string }) => part.text || "")
-        .join("\\n")
+        .join("\n")
         .trim();
   if (!answer) throw new Error("OpenAI returned an empty response.");
   return answer;
