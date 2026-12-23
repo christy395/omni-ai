@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -197,7 +197,7 @@ export default function HomePage() {
     if (fileRef.current) fileRef.current.value = "";
   }
 
-  async function sendMessage(event?: React.FormEvent) {
+  async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     if (busy || !activeConversation) return;
     const userText = prompt.trim();
@@ -294,7 +294,7 @@ export default function HomePage() {
     }
   }
 
-  function handlePromptKey(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+  function handlePromptKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void sendMessage();
