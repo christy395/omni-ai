@@ -11,7 +11,7 @@ type ChatMessage = {
 };
 
 const SYSTEM_PROMPT =
-  "You are a helpful, accurate AI assistant inside Omni AI. Be clear and useful. When uncertain, say so. Do not claim to have performed actions you have not performed.";
+  "You are a helpful, accurate AI assistant inside Omni AI. Be clear and useful. When uncertain, say so. Do not claim to have performed actions you have not performed.";\n\nconst rateBuckets = new Map<string, { count: number; resetAt: number }>();\n\nfunction withinRateLimit(request: NextRequest) {\n  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();\n  const client = forwarded || request.headers.get("x-real-ip") || "unknown";\n  const now = Date.now();\n  const current = rateBuckets.get(client);\n  if (!current || current.resetAt <= now) {\n    rateBuckets.set(client, { count: 1, resetAt: now + 60_000 });\n    return true;\n  }\n  if (current.count >= 12) return false;\n  current.count += 1;\n  return true;\n}
 
 function envFor(provider: ProviderId) {
   switch (provider) {
