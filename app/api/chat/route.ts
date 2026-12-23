@@ -270,7 +270,7 @@ export async function POST(request: NextRequest) {
     if (!selected) return fail("Please choose a supported model.", 400);
 
     const messages: ChatMessage[] = Array.isArray(body?.messages)
-      ? body.messages.slice(-24).map((item: any) => ({
+      ? body.messages.slice(-12).map((item: any) => ({
           role: item?.role === "assistant" ? "assistant" : "user",
           content: messageText(item?.content).slice(0, 40_000),
           images: validateImages(item?.images)
