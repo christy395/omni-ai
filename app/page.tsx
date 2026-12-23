@@ -1,0 +1,508 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import {
+  AlertCircle, ArrowUpRight, Bot, Check, ChevronDown, CircleHelp,
+  Copy, FileText, Globe2, Image as ImageIcon, Loader2, Menu,
+  MessageSquare, Paperclip, PanelLeftClose, PanelLeftOpen, Plus,
+  Send, Settings, ShieldCheck, Sparkles, SquarePen, Trash2, X, Zap
+} from "lucide-react";
+import { MODELS, PROVIDER_NAMES, type ModelOption, type ProviderId } from "@/lib/models";
+
+type Attachment = { id: string; name: string; kind: "image" | "text"; data?: string; text?: string };
+type Alternate = { modelId: string; answer: string; error?: string };
+type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  images?: string[];
+  modelId?: string;
+  alternates?: Alternate[];
+  error?: boolean;
+};
+type Conversation = { id: string; title: string; modelId: string; messages: ChatMessage[]; updatedAt: number };
+type ProviderStatus = { id: ProviderId; name: string; configured: boolean; models: { id: string; name: string }[] };
+
+const STORAGE_KEY = "omni-ai-conversations-v1";
+const DEFAULT_MODEL = "gpt-4.1-mini";
+
+function makeId() {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function newConversation(modelId = DEFAULT_MODEL): Conversation {
+  return { id: makeId(), title: "New conversation", modelId, messages: [], updatedAt: Date.now() };
+}
+
+function titleFrom(text: string) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > 42 ? clean.slice(0, 42) + "…" : clean || "New conversation";
+}
+
+function modelFor(id: string): ModelOption {
+  return MODELS.find((model) => model.id === id) || MODELS[1];
+}
+
+export default function HomePage() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState("");
+  const [ready, setReady] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareModelId, setCompareModelId] = useState("gemini-2.5-flash");
+  const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
+  const [showSettings, setShowSettings] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSidebar, setMobileSidebar] = useState(false);
+  const [copiedId, setCopiedId] = useState("");
+  const [notice, setNotice] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      const parsed = saved ? JSON.parse(saved) as Conversation[] : [];
+      if (Array.isArray(parsed) && parsed.length) {
+        setConversations(parsed);
+        setActiveId(parsed[0].id);
+      } else {
+        const fresh = newConversation();
+        setConversations([fresh]);
+        setActiveId(fresh.id);
+      }
+    } catch {
+      const fresh = newConversation();
+      setConversations([fresh]);
+      setActiveId(fresh.id);
+    }
+    setReady(true);
+    fetch("/api/providers").then((res) => res.ok ? res.json() : null)
+      .then((data) => data?.providers && setProviderStatuses(data.providers))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      const safe = conversations.map((conversation) => ({
+        ...conversation,
+        messages: conversation.messages.map(({ images, ...message }) => ({
+          ...message,
+          content: images?.length && message.role === "user" && !message.content.includes("[Image attached]")
+            ? message.content + "\n\n[Image attached in the original session]"
+            : message.content
+        }))
+      }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
+    } catch {
+      setNotice("Browser storage is full. Older chats may not be saved.");
+    }
+  }, [conversations, ready]);
+
+  const activeConversation = conversations.find((item) => item.id === activeId);
+  const activeModel = modelFor(activeConversation?.modelId || DEFAULT_MODEL);
+  const configuredCount = providerStatuses.filter((item) => item.configured).length;
+  const sortedConversations = useMemo(
+    () => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt),
+    [conversations]
+  );
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [activeConversation?.messages.length, busy]);
+
+  function updateConversation(id: string, updater: (conversation: Conversation) => Conversation) {
+    setConversations((current) => current.map((conversation) =>
+      conversation.id === id ? updater(conversation) : conversation
+    ));
+  }
+
+  function startNewChat() {
+    if (busy) return;
+    const fresh = newConversation(activeModel.id);
+    setConversations((current) => [fresh, ...current]);
+    setActiveId(fresh.id);
+    setPrompt("");
+    setAttachments([]);
+    setMobileSidebar(false);
+  }
+
+  function selectConversation(id: string) {
+    if (busy) return;
+    setActiveId(id);
+    setMobileSidebar(false);
+    setAttachments([]);
+  }
+
+  function selectModel(id: string) {
+    if (!activeConversation) return;
+    updateConversation(activeConversation.id, (conversation) => ({ ...conversation, modelId: id, updatedAt: Date.now() }));
+  }
+
+  function deleteConversation(id: string) {
+    if (busy) return;
+    const remaining = conversations.filter((conversation) => conversation.id !== id);
+    if (remaining.length) {
+      setConversations(remaining);
+      if (activeId === id) setActiveId(remaining[0].id);
+    } else {
+      const fresh = newConversation();
+      setConversations([fresh]);
+      setActiveId(fresh.id);
+    }
+  }
+
+  async function addFiles(fileList: FileList | null) {
+    if (!fileList) return;
+    const next: Attachment[] = [];
+    for (const file of Array.from(fileList).slice(0, 3)) {
+      if (file.size > 4 * 1024 * 1024) {
+        setNotice(`${file.name} is too large. The limit is 4 MB per file.`);
+        continue;
+      }
+      if (file.type.startsWith("image/")) {
+        const data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read image."));
+          reader.readAsDataURL(file);
+        }).catch(() => "");
+        if (data) next.push({ id: makeId(), name: file.name, kind: "image", data });
+      } else if (/\.(txt|md|csv|json|log|xml)$/i.test(file.name) || file.type.startsWith("text/")) {
+        const text = await file.text();
+        next.push({ id: makeId(), name: file.name, kind: "text", text: text.slice(0, 120_000) });
+      } else {
+        setNotice("Use images or text files (TXT, Markdown, CSV, JSON, XML, and logs).");
+      }
+    }
+    setAttachments((current) => [...current, ...next].slice(0, 3));
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  async function sendMessage(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (busy || !activeConversation) return;
+    const userText = prompt.trim();
+    if (!userText && !attachments.length) return;
+
+    const attachmentText = attachments.filter((item) => item.kind === "text")
+      .map((item) => `\n\n[File: ${item.name}]\n${item.text}`)
+      .join("");
+    const images = attachments.filter((item) => item.kind === "image" && item.data)
+      .map((item) => item.data as string);
+    const content = (userText || "Please inspect the attached file.") + attachmentText +
+      (images.length ? "\n\n[Image attached]" : "");
+    const userMessage: ChatMessage = { id: makeId(), role: "user", content, images };
+    const nextMessages = [...activeConversation.messages, userMessage];
+    const targetId = activeConversation.id;
+    const chosen = activeModel;
+    const compareModel = modelFor(compareModelId);
+
+    updateConversation(targetId, (conversation) => ({
+      ...conversation,
+      title: conversation.messages.length ? conversation.title : titleFrom(userText || attachments[0]?.name || "New conversation"),
+      messages: nextMessages,
+      updatedAt: Date.now()
+    }));
+    setPrompt("");
+    setAttachments([]);
+    setBusy(true);
+    setNotice("");
+
+    const requestModel = async (model: ModelOption) => {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: model.provider,
+          model: model.id,
+          messages: nextMessages.map((message) => ({
+            role: message.role,
+            content: message.content,
+            images: message.images || []
+          }))
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "The request could not be completed.");
+      return String(data.answer || "");
+    };
+
+    try {
+      if (compareMode && compareModel.id !== chosen.id) {
+        const results = await Promise.allSettled([requestModel(chosen), requestModel(compareModel)]);
+        const primary = results[0].status === "fulfilled"
+          ? results[0].value
+          : `Error: ${results[0].reason instanceof Error ? results[0].reason.message : "Request failed"}`;
+        const alternate: Alternate = results[1].status === "fulfilled"
+          ? { modelId: compareModel.id, answer: results[1].value }
+          : { modelId: compareModel.id, answer: "", error: results[1].reason instanceof Error ? results[1].reason.message : "Request failed" };
+        const assistantMessage: ChatMessage = {
+          id: makeId(), role: "assistant", content: primary, modelId: chosen.id,
+          error: results[0].status === "rejected", alternates: [alternate]
+        };
+        updateConversation(targetId, (conversation) => ({
+          ...conversation, messages: [...conversation.messages, assistantMessage], updatedAt: Date.now()
+        }));
+      } else {
+        const answer = await requestModel(chosen);
+        const assistantMessage: ChatMessage = { id: makeId(), role: "assistant", content: answer, modelId: chosen.id };
+        updateConversation(targetId, (conversation) => ({
+          ...conversation, messages: [...conversation.messages, assistantMessage], updatedAt: Date.now()
+        }));
+      }
+    } catch (error) {
+      const assistantMessage: ChatMessage = {
+        id: makeId(), role: "assistant",
+        content: error instanceof Error ? error.message : "Something went wrong. Please try again.",
+        modelId: chosen.id, error: true
+      };
+      updateConversation(targetId, (conversation) => ({
+        ...conversation, messages: [...conversation.messages, assistantMessage], updatedAt: Date.now()
+      }));
+    } finally {
+      setBusy(false);
+      promptRef.current?.focus();
+    }
+  }
+
+  async function copyText(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId(""), 1600);
+    } catch {
+      setNotice("Clipboard access is unavailable in this browser.");
+    }
+  }
+
+  function handlePromptKey(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void sendMessage();
+    }
+  }
+
+  const showWelcome = !activeConversation?.messages.length;
+
+  return (
+    <main className="app-shell">
+      {mobileSidebar && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileSidebar(false)} />}
+      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : "sidebar-closed"} ${mobileSidebar ? "mobile-visible" : ""}`}>
+        <div className="brand-row">
+          <div className="brand-mark"><Sparkles size={19} strokeWidth={2.3} /></div>
+          {sidebarOpen && <div className="brand-name">omni<span>ai</span><small>YOUR AI WORKSPACE</small></div>}
+          <button className="icon-button sidebar-toggle" title="Collapse sidebar" onClick={() => setSidebarOpen((value) => !value)}>
+            {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+          </button>
+        </div>
+
+        <button className="new-chat-button" onClick={startNewChat}>
+          <Plus size={18} /><span>{sidebarOpen ? "New chat" : "New"}</span><kbd>⌘ K</kbd>
+        </button>
+
+        {sidebarOpen && (
+          <>
+            <div className="sidebar-section-title">WORKSPACE</div>
+            <button className="nav-item active"><MessageSquare size={17} /><span>All conversations</span></button>
+            <button className="nav-item" onClick={() => setShowSettings(true)}><Globe2 size={17} /><span>AI providers</span><span className="nav-count">{configuredCount}/{providerStatuses.length || 5}</span></button>
+            <div className="history-heading"><span>RECENT CHATS</span><span>{conversations.length}</span></div>
+          </>
+        )}
+
+        <div className="conversation-list">
+          {sortedConversations.map((conversation) => (
+            <div className={`conversation-row ${activeId === conversation.id ? "selected" : ""}`} key={conversation.id}>
+              <button className="conversation-select" onClick={() => selectConversation(conversation.id)} title={conversation.title}>
+                <MessageSquare size={15} />
+                {sidebarOpen && <span>{conversation.title}</span>}
+              </button>
+              {sidebarOpen && (
+                <button className="conversation-delete" title="Delete conversation" onClick={() => deleteConversation(conversation.id)}>
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          ))}
+          {sidebarOpen && conversations.length === 0 && <div className="empty-history">Your chats will appear here.</div>}
+        </div>
+
+        <div className="sidebar-bottom">
+          <div className="sidebar-status"><span className={configuredCount ? "status-dot online" : "status-dot"}></span>{sidebarOpen && <span>{configuredCount ? `${configuredCount} provider${configuredCount === 1 ? "" : "s"} connected` : "Connect an AI provider"}</span>}</div>
+          <button className="profile-button" onClick={() => setShowSettings(true)}>
+            <div className="avatar">O</div>
+            {sidebarOpen && <><span className="profile-name">Omni AI</span><Settings size={16} className="profile-settings" /></>}
+          </button>
+        </div>
+      </aside>
+
+      <section className="main-panel">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button className="icon-button mobile-menu" onClick={() => setMobileSidebar(true)} aria-label="Open menu"><Menu size={19} /></button>
+            <span className="breadcrumb-muted">Workspace</span><span className="breadcrumb-sep">/</span>
+            <span className="breadcrumb-current">{showWelcome ? "New conversation" : activeConversation?.title}</span>
+          </div>
+          <div className="topbar-right">
+            <div className="secure-label"><ShieldCheck size={14} /> Private workspace</div>
+            <button className="settings-button" onClick={() => setShowSettings(true)}><Settings size={16} /><span>Settings</span></button>
+          </div>
+        </header>
+
+        <div className="chat-scroll">
+          {showWelcome ? (
+            <div className="welcome-wrap">
+              <div className="welcome-eyebrow"><span className="eyebrow-line"></span><Sparkles size={13} /> ONE WORKSPACE. EVERY MODEL. <span className="eyebrow-line"></span></div>
+              <div className="welcome-title">What can we <span>figure out</span><br />together?</div>
+              <p className="welcome-subtitle">Choose an AI model, ask anything, and compare answers from different providers — all in one place.</p>
+
+              <div className="quick-grid">
+                <button className="quick-card" onClick={() => setPrompt("Help me understand a difficult topic step by step.")}>
+                  <div className="quick-icon violet"><Sparkles size={18} /></div><strong>Learn something</strong><span>Break down a complex topic</span><ArrowUpRight size={15} className="quick-arrow" />
+                </button>
+                <button className="quick-card" onClick={() => setPrompt("Help me plan and structure a new software project.")}>
+                  <div className="quick-icon cyan"><Zap size={18} /></div><strong>Build a project</strong><span>Turn an idea into a plan</span><ArrowUpRight size={15} className="quick-arrow" />
+                </button>
+                <button className="quick-card" onClick={() => setPrompt("Review this code and suggest improvements: ")}>
+                  <div className="quick-icon orange"><FileText size={18} /></div><strong>Review code</strong><span>Debug, explain, improve</span><ArrowUpRight size={15} className="quick-arrow" />
+                </button>
+                <button className="quick-card" onClick={() => { setCompareMode(true); setPrompt("Compare two approaches to "); }}>
+                  <div className="quick-icon green"><Globe2 size={18} /></div><strong>Compare models</strong><span>See different AI perspectives</span><ArrowUpRight size={15} className="quick-arrow" />
+                </button>
+              </div>
+              <div className="welcome-footnote"><ShieldCheck size={14} /> Your API keys stay on your server. Chats are saved in this browser.</div>
+            </div>
+          ) : (
+            <div className="messages-wrap">
+              {activeConversation?.messages.map((message) => (
+                <div className={`message-block ${message.role === "user" ? "user-block" : "assistant-block"}`} key={message.id}>
+                  <div className="message-avatar">{message.role === "user" ? <span>Y</span> : <Sparkles size={16} />}</div>
+                  <div className="message-content-wrap">
+                    <div className="message-meta">
+                      <strong>{message.role === "user" ? "You" : "Omni AI"}</strong>
+                      {message.role === "assistant" && message.modelId && <span className="model-chip">{modelFor(message.modelId).name}</span>}
+                    </div>
+                    {message.images?.length ? <div className="message-images">{message.images.map((image, index) => <img src={image} alt={`Attachment ${index + 1}`} key={index} />)}</div> : null}
+                    <div className={`markdown-body ${message.error ? "error-copy" : ""}`}>
+                      {message.role === "assistant" && !message.error
+                        ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+                        : <p>{message.content}</p>}
+                    </div>
+                    {message.role === "assistant" && (
+                      <div className="message-actions">
+                        <button onClick={() => copyText(message.id, message.content)}><Copy size={13} />{copiedId === message.id ? "Copied" : "Copy"}</button>
+                        {message.alternates?.length ? <span className="compare-result-label">Comparison</span> : null}
+                      </div>
+                    )}
+                    {message.alternates?.map((alternate) => (
+                      <div className="alternate-answer" key={alternate.modelId}>
+                        <div className="alternate-heading"><span className="alternate-dot"></span><strong>{modelFor(alternate.modelId).name}</strong><span>Compared response</span></div>
+                        {alternate.error
+                          ? <div className="error-copy">{alternate.error}</div>
+                          : <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{alternate.answer}</ReactMarkdown></div>}
+                        {!alternate.error && <button className="copy-alternate" onClick={() => copyText(message.id + alternate.modelId, alternate.answer)}><Copy size={13} />{copiedId === message.id + alternate.modelId ? "Copied" : "Copy response"}</button>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {busy && (
+                <div className="message-block assistant-block">
+                  <div className="message-avatar"><Sparkles size={16} /></div>
+                  <div className="message-content-wrap"><div className="message-meta"><strong>Omni AI</strong><span className="model-chip">{activeModel.name}</span></div><div className="thinking-line"><span className="thinking-dots"><i></i><i></i><i></i></span>Thinking through your request…</div></div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          )}
+        </div>
+
+        <div className="composer-area">
+          {notice && <div className="notice-line"><AlertCircle size={14} />{notice}<button onClick={() => setNotice("")}><X size={13} /></button></div>}
+          {compareMode && (
+            <div className="compare-strip">
+              <div><span className="compare-icon">⇄</span><strong>Compare mode</strong><span className="compare-caption">Ask two models the same question</span></div>
+              <label>Second model
+                <select value={compareModelId} onChange={(event) => setCompareModelId(event.target.value)}>
+                  {MODELS.filter((model) => model.id !== activeModel.id).map((model) => <option value={model.id} key={model.id}>{model.name}</option>)}
+                </select>
+              </label>
+              <button className="compare-close" onClick={() => setCompareMode(false)} aria-label="Turn off compare mode"><X size={15} /></button>
+            </div>
+          )}
+          {attachments.length > 0 && (
+            <div className="attachment-tray">
+              {attachments.map((attachment) => <div className="attachment-pill" key={attachment.id}>
+                {attachment.kind === "image" ? <ImageIcon size={14} /> : <FileText size={14} />}
+                <span>{attachment.name}</span><button onClick={() => setAttachments((current) => current.filter((item) => item.id !== attachment.id))}><X size={13} /></button>
+              </div>)}
+            </div>
+          )}
+          <form className="composer" onSubmit={sendMessage}>
+            <textarea ref={promptRef} value={prompt} onChange={(event) => setPrompt(event.target.value)}
+              onKeyDown={handlePromptKey} placeholder="Message Omni AI…" rows={1} disabled={busy} />
+            <div className="composer-toolbar">
+              <div className="composer-tools">
+                <button type="button" className="tool-button" onClick={() => fileRef.current?.click()} title="Attach images or text files"><Paperclip size={16} /><span>Attach</span></button>
+                <input ref={fileRef} type="file" hidden multiple accept="image/*,.txt,.md,.csv,.json,.xml,.log" onChange={(event) => void addFiles(event.target.files)} />
+                <button type="button" className={`tool-button ${compareMode ? "tool-selected" : ""}`} onClick={() => setCompareMode((value) => !value)} title="Compare two models"><span className="compare-glyph">⇄</span><span>Compare</span></button>
+              </div>
+              <div className="composer-right">
+                <label className="model-select-wrap">
+                  <span className="model-provider-dot"></span>
+                  <select aria-label="Choose model" value={activeModel.id} onChange={(event) => selectModel(event.target.value)}>
+                    {(["openai", "gemini", "glm", "christy", "anthropic"] as ProviderId[]).map((provider) => (
+                      <optgroup label={PROVIDER_NAMES[provider]} key={provider}>
+                        {MODELS.filter((model) => model.provider === provider).map((model) => <option value={model.id} key={model.id}>{model.name}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                  <ChevronDown size={13} />
+                </label>
+                <button className="send-button" type="submit" disabled={busy || (!prompt.trim() && !attachments.length)} aria-label="Send message">
+                  {busy ? <Loader2 size={17} className="spin" /> : <Send size={16} />}
+                </button>
+              </div>
+            </div>
+          </form>
+          <div className="composer-disclaimer">AI can make mistakes. Check important information. <span>·</span> Enter to send, Shift + Enter for a new line.</div>
+        </div>
+      </section>
+
+      {showSettings && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowSettings(false); }}>
+          <section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+            <div className="modal-heading"><div><div className="modal-kicker">WORKSPACE SETTINGS</div><h2 id="settings-title">Connect your AI models</h2><p>Keys are read only by the server. Never paste API keys into chat.</p></div><button className="icon-button" onClick={() => setShowSettings(false)} aria-label="Close settings"><X size={19} /></button></div>
+            <div className="provider-list">
+              {providerStatuses.map((provider) => (
+                <div className="provider-card" key={provider.id}>
+                  <div className={`provider-logo provider-${provider.id}`}>{provider.id === "openai" ? "O" : provider.id === "gemini" ? "✦" : provider.id === "glm" ? "智" : provider.id === "christy" ? "C" : "A"}</div>
+                  <div className="provider-copy"><strong>{provider.name}</strong><span>{provider.models.map((model) => model.name).join(" · ")}</span></div>
+                  <span className={`provider-state ${provider.configured ? "connected" : ""}`}><i></i>{provider.configured ? "Connected" : "Not set up"}</span>
+                </div>
+              ))}
+            </div>
+            <div className="setup-instructions">
+              <div className="setup-title"><ShieldCheck size={17} /> Add keys in your hosting dashboard</div>
+              <p>Open your deployment's environment variables and add the entries below. Then redeploy the app.</p>
+              <div className="env-list">
+                <code>OPENAI_API_KEY</code><code>GEMINI_API_KEY</code><code>GLM_API_KEY</code><code>ANTHROPIC_API_KEY</code>
+                <code>CHRISTY_AI_API_KEY</code><code>CHRISTY_AI_BASE_URL</code>
+              </div>
+              <a href="https://github.com/christy395/omni-ai#setup" target="_blank" rel="noreferrer">Read setup guide <ArrowUpRight size={14} /></a>
+            </div>
+            <div className="modal-footer"><span>{configuredCount} of {providerStatuses.length || 5} providers configured</span><button onClick={() => { setShowSettings(false); fetch("/api/providers").then((res) => res.json()).then((data) => setProviderStatuses(data.providers || [])).catch(() => undefined); }}>Refresh status</button></div>
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}
