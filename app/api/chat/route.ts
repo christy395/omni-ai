@@ -60,7 +60,7 @@ function validateImages(images: unknown): string[] {
   return images.filter((item): item is string =>
     typeof item === "string" &&
     /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(item) &&
-    item.length <= 5_500_000
+    item.length <= 2_800_000
   ).slice(0, 3);
 }
 
@@ -197,7 +197,7 @@ export async function POST(request: NextRequest) {
     const messages: ChatMessage[] = Array.isArray(body?.messages)
       ? body.messages.slice(-24).map((item: any) => ({
           role: item?.role === "assistant" ? "assistant" : "user",
-          content: messageText(item?.content).slice(0, 20_000),
+          content: messageText(item?.content).slice(0, 40_000),
           images: validateImages(item?.images)
         }))
       : [];
@@ -209,7 +209,7 @@ export async function POST(request: NextRequest) {
     const config = envFor(provider);
     if (!config.key) return fail(`${provider} is not configured yet. Add its API key in your deployment environment variables.`, 503);
 
-    const resolvedModel = config.model || model;
+    const resolvedModel = provider === "christy" ? (config.model || model) : model;
     let answer: string;
 
     if (provider === "gemini") {
