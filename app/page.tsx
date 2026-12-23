@@ -469,7 +469,7 @@ export default function HomePage() {
                 <label className="model-select-wrap">
                   <span className="model-provider-dot"></span>
                   <select aria-label="Choose model" value={activeModel.id} onChange={(event) => selectModel(event.target.value)}>
-                    {(["openai", "gemini", "glm", "christy", "anthropic"] as ProviderId[]).map((provider) => (
+                    {(["openai", "xai", "gemini", "glm", "christy", "anthropic"] as ProviderId[]).map((provider) => (
                       <optgroup label={PROVIDER_NAMES[provider]} key={provider}>
                         {MODELS.filter((model) => model.provider === provider).map((model) => <option value={model.id} key={model.id}>{model.name}</option>)}
                       </optgroup>
@@ -494,7 +494,7 @@ export default function HomePage() {
             <div className="provider-list">
               {providerStatuses.map((provider) => (
                 <div className="provider-card" key={provider.id}>
-                  <div className={`provider-logo provider-${provider.id}`}>{provider.id === "openai" ? "O" : provider.id === "gemini" ? "✦" : provider.id === "glm" ? "智" : provider.id === "christy" ? "C" : "A"}</div>
+                  <div className={`provider-logo provider-${provider.id}`}>{provider.id === "openai" ? "O" : provider.id === "xai" ? "X" : provider.id === "gemini" ? "✦" : provider.id === "glm" ? "智" : provider.id === "christy" ? "C" : "A"}</div>
                   <div className="provider-copy"><strong>{provider.name}</strong><span>{provider.models.map((model) => model.name).join(" · ")}</span></div>
                   <span className={`provider-state ${provider.configured ? "connected" : ""}`}><i></i>{provider.configured ? "Connected" : "Not set up"}</span>
                 </div>
