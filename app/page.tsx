@@ -124,7 +124,7 @@ export default function HomePage() {
     const load = async () => {
       setReady(false);
       try {
-        const headers = { Authorization: \`Bearer \${session.access_token}\` };
+        const headers = { Authorization: `Bearer ${session.access_token}` };
         const response = await fetch("/api/conversations", { headers });
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
@@ -192,7 +192,7 @@ export default function HomePage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: \`Bearer \${session.access_token}\`
+          Authorization: `Bearer ${session.access_token}`
         },
         body: JSON.stringify({ conversations: safe, deletedIds })
       }).then(async (response) => {
@@ -203,7 +203,7 @@ export default function HomePage() {
         deletedIdsRef.current = deletedIdsRef.current.filter((id) => !deletedIds.includes(id));
         setNotice((current) => current.startsWith("Cloud sync") || current.startsWith("Could not save") ? "" : current);
       }).catch((error) => {
-        setNotice(\`Cloud sync failed: \${error instanceof Error ? error.message : "Please check your connection."}\`);
+        setNotice(`Cloud sync failed: ${error instanceof Error ? error.message : "Please check your connection."}`);
       });
     }, 700);
     return () => window.clearTimeout(timer);
@@ -368,7 +368,7 @@ export default function HomePage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: \`Bearer \${session?.access_token || ""}\`,
+          Authorization: `Bearer ${session?.access_token || ""}`,
           ...(accessCode ? { "x-omni-access-code": accessCode } : {})
         },
         body: JSON.stringify({
