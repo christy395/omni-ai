@@ -362,7 +362,7 @@ export default function HomePage() {
             <span className="breadcrumb-current">{showWelcome ? "New conversation" : activeConversation?.title}</span>
           </div>
           <div className="topbar-right">
-            <div className="secure-label"><ShieldCheck size={14} /> Private workspace</div>
+            <div className="secure-label"><ShieldCheck size={14} /> Server-side keys</div>
             <button className="settings-button" onClick={() => setShowSettings(true)}><Settings size={16} /><span>Settings</span></button>
           </div>
         </header>
