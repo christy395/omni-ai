@@ -11,7 +11,21 @@ type ChatMessage = {
 };
 
 const SYSTEM_PROMPT =
-  "You are a helpful, accurate AI assistant inside Omni AI. Be clear and useful. When uncertain, say so. Do not claim to have performed actions you have not performed.";\n\nconst rateBuckets = new Map<string, { count: number; resetAt: number }>();\n\nfunction withinRateLimit(request: NextRequest) {\n  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();\n  const client = forwarded || request.headers.get("x-real-ip") || "unknown";\n  const now = Date.now();\n  const current = rateBuckets.get(client);\n  if (!current || current.resetAt <= now) {\n    rateBuckets.set(client, { count: 1, resetAt: now + 60_000 });\n    return true;\n  }\n  if (current.count >= 12) return false;\n  current.count += 1;\n  return true;\n}
+  "You are a helpful, accurate AI assistant inside Omni AI. Be clear and useful. When uncertain, say so. Do not claim to have performed actions you have not performed.";\n\nconst rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function withinRateLimit(request: NextRequest) {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const client = forwarded || request.headers.get("x-real-ip") || "unknown";
+  const now = Date.now();
+  const current = rateBuckets.get(client);
+  if (!current || current.resetAt <= now) {
+    rateBuckets.set(client, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (current.count >= 12) return false;
+  current.count += 1;
+  return true;
+}
 
 function envFor(provider: ProviderId) {
   switch (provider) {
@@ -20,6 +34,12 @@ function envFor(provider: ProviderId) {
         key: process.env.OPENAI_API_KEY,
         base: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
         model: process.env.OPENAI_MODEL
+      };
+    case "xai":
+      return {
+        key: process.env.XAI_API_KEY,
+        base: (process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(/\/$/, ""),
+        model: undefined
       };
     case "glm":
       return {
@@ -61,7 +81,7 @@ function validateImages(images: unknown): string[] {
     typeof item === "string" &&
     /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(item) &&
     item.length <= 2_800_000
-  ).slice(0, 3);
+  ).slice(0, 1);
 }
 
 async function readProviderError(response: Response) {
@@ -231,6 +251,13 @@ async function callAnthropic(model: string, key: string, messages: ChatMessage[]
 
 export async function POST(request: NextRequest) {
   try {
+    const expectedCode = process.env.OMNI_ACCESS_CODE;
+    if (expectedCode && request.headers.get("x-omni-access-code") !== expectedCode) {
+      return fail("This workspace is protected. Add the workspace access code in Settings.", 401);
+    }
+    if (!withinRateLimit(request)) {
+      return fail("Too many requests from this connection. Please wait a minute and try again.", 429);
+    }
     const body = await request.json();
     const provider = body?.provider as ProviderId;
     const model = typeof body?.model === "string" ? body.model : "";
@@ -256,7 +283,9 @@ export async function POST(request: NextRequest) {
     const resolvedModel = provider === "christy" ? (config.model || model) : model;
     let answer: string;
 
-    if (provider === "gemini") {
+    if (provider === "openai" || provider === "xai") {
+      answer = await callOpenAIResponses(config.base || "https://api.openai.com/v1", config.key, resolvedModel, messages);
+    } else if (provider === "gemini") {
       answer = await callGemini(resolvedModel, config.key, messages);
     } else if (provider === "anthropic") {
       answer = await callAnthropic(resolvedModel, config.key, messages);
