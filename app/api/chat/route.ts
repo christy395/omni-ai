@@ -17,12 +17,10 @@ const SYSTEM_PROMPT =
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function withinRateLimit(userId: string) {
-  const client = userId;split(",")[0]?.trim();
-  const client = forwarded || request.headers.get("x-real-ip") || "unknown";
   const now = Date.now();
-  const current = rateBuckets.get(client);
+  const current = rateBuckets.get(userId);
   if (!current || current.resetAt <= now) {
-    rateBuckets.set(client, { count: 1, resetAt: now + 60_000 });
+    rateBuckets.set(userId, { count: 1, resetAt: now + 60_000 });
     return true;
   }
   if (current.count >= 12) return false;
@@ -258,7 +256,7 @@ export async function POST(request: NextRequest) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const accessToken = request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i)?.[1];
+    const accessToken = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!supabaseUrl || !supabaseAnonKey || !accessToken) {
       return fail("Please sign in to use Omni AI.", 401);
     }
