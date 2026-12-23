@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { MODELS, type ProviderId } from "@/lib/models";
 
 export const runtime = "nodejs";
@@ -15,8 +16,8 @@ const SYSTEM_PROMPT =
 
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function withinRateLimit(request: NextRequest) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+function withinRateLimit(userId: string) {
+  const client = userId;split(",")[0]?.trim();
   const client = forwarded || request.headers.get("x-real-ip") || "unknown";
   const now = Date.now();
   const current = rateBuckets.get(client);
@@ -255,11 +256,23 @@ async function callAnthropic(model: string, key: string, messages: ChatMessage[]
 
 export async function POST(request: NextRequest) {
   try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const accessToken = request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i)?.[1];
+    if (!supabaseUrl || !supabaseAnonKey || !accessToken) {
+      return fail("Please sign in to use Omni AI.", 401);
+    }
+    const authClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    const { data: authData, error: authError } = await authClient.auth.getUser(accessToken);
+    if (authError || !authData.user) return fail("Your session has expired. Please sign in again.", 401);
+
     const expectedCode = process.env.OMNI_ACCESS_CODE;
     if (expectedCode && request.headers.get("x-omni-access-code") !== expectedCode) {
       return fail("This workspace is protected. Add the workspace access code in Settings.", 401);
     }
-    if (!withinRateLimit(request)) {
+    if (!withinRateLimit(authData.user.id)) {
       return fail("Too many requests from this connection. Please wait a minute and try again.", 429);
     }
     const body = await request.json();
