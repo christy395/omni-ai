@@ -74,6 +74,50 @@ async function readProviderError(response: Response) {
   }
 }
 
+async function callOpenAIResponses(
+  base: string,
+  key: string,
+  model: string,
+  messages: ChatMessage[]
+) {
+  const input = messages.map((message) => message.role === "assistant"
+    ? { role: "assistant", content: message.content }
+    : {
+        role: "user",
+        content: [
+          { type: "input_text", text: message.content },
+          ...(message.images || []).map((url) => ({ type: "input_image", image_url: url }))
+        ]
+      });
+
+  const response = await fetch(`${base}/responses`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`
+    },
+    body: JSON.stringify({
+      model,
+      instructions: SYSTEM_PROMPT,
+      input,
+      max_output_tokens: 2048
+    }),
+    signal: AbortSignal.timeout(65_000)
+  });
+
+  if (!response.ok) throw new Error(await readProviderError(response));
+  const data = await response.json();
+  const answer = typeof data?.output_text === "string"
+    ? data.output_text
+    : (data?.output || []).flatMap((item: { content?: { type?: string; text?: string }[] }) => item.content || [])
+        .filter((part: { type?: string }) => part.type === "output_text" || part.type === "text")
+        .map((part: { text?: string }) => part.text || "")
+        .join("\\n")
+        .trim();
+  if (!answer) throw new Error("OpenAI returned an empty response.");
+  return answer;
+}
+
 async function callOpenAICompatible(
   base: string,
   key: string,
