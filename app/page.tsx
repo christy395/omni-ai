@@ -26,7 +26,7 @@ type Conversation = { id: string; title: string; modelId: string; messages: Chat
 type ProviderStatus = { id: ProviderId; name: string; configured: boolean; models: { id: string; name: string }[] };
 
 const STORAGE_KEY = "omni-ai-conversations-v1";
-const DEFAULT_MODEL = "gpt-4.1-mini";
+const DEFAULT_MODEL = "gpt-6.2-sol";
 
 function makeId() {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -55,7 +55,7 @@ export default function HomePage() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
-  const [compareModelId, setCompareModelId] = useState("gemini-2.5-flash");
+  const [compareModelId, setCompareModelId] = useState("gemini-3.8-flash");
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -237,7 +237,7 @@ export default function HomePage() {
           messages: nextMessages.map((message) => ({
             role: message.role,
             content: message.content,
-            images: message.images || []
+            images: message.id === userMessage.id ? (message.images || []) : []
           }))
         })
       });
