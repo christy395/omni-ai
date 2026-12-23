@@ -62,6 +62,7 @@ export default function HomePage() {
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [copiedId, setCopiedId] = useState("");
   const [notice, setNotice] = useState("");
+  const [accessCode, setAccessCode] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -83,6 +84,7 @@ export default function HomePage() {
       setConversations([fresh]);
       setActiveId(fresh.id);
     }
+    try { setAccessCode(window.localStorage.getItem("omni-ai-access-code") || ""); } catch { /* local storage may be unavailable */ }
     setReady(true);
     fetch("/api/providers").then((res) => res.ok ? res.json() : null)
       .then((data) => data?.providers && setProviderStatuses(data.providers))
@@ -164,11 +166,19 @@ export default function HomePage() {
     if (!fileList) return;
     const next: Attachment[] = [];
     for (const file of Array.from(fileList).slice(0, 3)) {
+      if (file.type.startsWith("image/") && file.size > 2 * 1024 * 1024) {
+        setNotice(file.name + " is too large. Images must be 2 MB or smaller.");
+        continue;
+      }
       if (file.size > 4 * 1024 * 1024) {
         setNotice(`${file.name} is too large. The limit is 4 MB per file.`);
         continue;
       }
       if (file.type.startsWith("image/")) {
+        if (attachments.some((item) => item.kind === "image") || next.some((item) => item.kind === "image")) {
+          setNotice("Attach one image per message for now.");
+          continue;
+        }
         const data = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result));
@@ -178,7 +188,7 @@ export default function HomePage() {
         if (data) next.push({ id: makeId(), name: file.name, kind: "image", data });
       } else if (/\.(txt|md|csv|json|log|xml)$/i.test(file.name) || file.type.startsWith("text/")) {
         const text = await file.text();
-        next.push({ id: makeId(), name: file.name, kind: "text", text: text.slice(0, 120_000) });
+        next.push({ id: makeId(), name: file.name, kind: "text", text: text.slice(0, 30_000) });
       } else {
         setNotice("Use images or text files (TXT, Markdown, CSV, JSON, XML, and logs).");
       }
@@ -220,7 +230,7 @@ export default function HomePage() {
     const requestModel = async (model: ModelOption) => {
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(accessCode ? { "x-omni-access-code": accessCode } : {}) },
         body: JSON.stringify({
           provider: model.provider,
           model: model.id,
@@ -493,9 +503,12 @@ export default function HomePage() {
             <div className="setup-instructions">
               <div className="setup-title"><ShieldCheck size={17} /> Add keys in your hosting dashboard</div>
               <p>Open your deployment's environment variables and add the entries below. Then redeploy the app.</p>
-              <div className="env-list">
+              <label className="access-code-field">Workspace access code (when OMNI_ACCESS_CODE is set)
+              <input type="password" autoComplete="current-password" value={accessCode} onChange={(event) => { setAccessCode(event.target.value); try { window.localStorage.setItem("omni-ai-access-code", event.target.value); } catch { /* storage disabled */ } }} placeholder="Enter your shared access code" />
+            </label>
+            <div className="env-list">
                 <code>OPENAI_API_KEY</code><code>GEMINI_API_KEY</code><code>GLM_API_KEY</code><code>ANTHROPIC_API_KEY</code>
-                <code>CHRISTY_AI_API_KEY</code><code>CHRISTY_AI_BASE_URL</code>
+                <code>CHRISTY_AI_API_KEY</code><code>CHRISTY_AI_BASE_URL</code><code>OMNI_ACCESS_CODE</code>
               </div>
               <a href="https://github.com/christy395/omni-ai#setup" target="_blank" rel="noreferrer">Read setup guide <ArrowUpRight size={14} /></a>
             </div>
