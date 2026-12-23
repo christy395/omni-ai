@@ -1,4 +1,4 @@
-export type ProviderId = "openai" | "gemini" | "glm" | "christy" | "anthropic";
+export type ProviderId = "openai" | "xai" | "gemini" | "glm" | "christy" | "anthropic";
 
 export type ModelOption = {
   id: string;
@@ -15,6 +15,8 @@ export const MODELS: ModelOption[] = [
   { id: "gpt-6.2-sol", provider: "openai", name: "GPT-6.2 Sol", description: "Balanced everyday intelligence", tag: "OpenAI" },
   { id: "gpt-6.1-terra", provider: "openai", name: "GPT-6.1 Terra", description: "Fast visual reasoning and writing", tag: "OpenAI" },
   { id: "gpt-6-luna", provider: "openai", name: "GPT-6 Luna", description: "Efficient, cost-sensitive model", tag: "OpenAI" },
+  { id: "grok-4.7", provider: "xai", name: "Grok 4.7", description: "xAI reasoning and text generation", tag: "xAI" },
+  { id: "grok-4.6", provider: "xai", name: "Grok 4.6", description: "Previous Grok generation", tag: "xAI" },
   { id: "gemini-4-argon", provider: "gemini", name: "Gemini 4 Argon", description: "Advanced Gemini model", tag: "Google" },
   { id: "gemini-3.8-flash", provider: "gemini", name: "Gemini 3.8 Flash", description: "Fast multimodal responses", tag: "Google" },
   { id: "gemini-3.5-flash", provider: "gemini", name: "Gemini 3.5 Flash", description: "Fast general-purpose model", tag: "Google" },
@@ -29,7 +31,7 @@ export const MODELS: ModelOption[] = [
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
   openai: "OpenAI",
-  gemini: "Google Gemini",
+  xai: "xAI · Grok",\n  gemini: "Google Gemini",
   glm: "GLM · Z.ai",
   christy: "Christy AI",
   anthropic: "Anthropic"
