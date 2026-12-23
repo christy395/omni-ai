@@ -4,7 +4,7 @@ import { MODELS, PROVIDER_NAMES, type ProviderId } from "@/lib/models";
 export const dynamic = "force-dynamic";
 
 const configured: Record<ProviderId, boolean> = {
-  openai: Boolean(process.env.OPENAI_API_KEY),
+  openai: Boolean(process.env.OPENAI_API_KEY),\n  xai: Boolean(process.env.XAI_API_KEY),
   gemini: Boolean(process.env.GEMINI_API_KEY),
   glm: Boolean(process.env.GLM_API_KEY),
   christy: Boolean(process.env.CHRISTY_AI_API_KEY && process.env.CHRISTY_AI_BASE_URL),
