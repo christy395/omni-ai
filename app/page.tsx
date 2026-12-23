@@ -234,7 +234,7 @@ export default function HomePage() {
         body: JSON.stringify({
           provider: model.provider,
           model: model.id,
-          messages: nextMessages.map((message) => ({
+          messages: nextMessages.slice(-12).map((message) => ({
             role: message.role,
             content: message.content,
             images: message.id === userMessage.id ? (message.images || []) : []
