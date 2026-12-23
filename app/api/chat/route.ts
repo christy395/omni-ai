@@ -11,7 +11,9 @@ type ChatMessage = {
 };
 
 const SYSTEM_PROMPT =
-  "You are a helpful, accurate AI assistant inside Omni AI. Be clear and useful. When uncertain, say so. Do not claim to have performed actions you have not performed.";\n\nconst rateBuckets = new Map<string, { count: number; resetAt: number }>();
+  "You are a helpful, accurate AI assistant inside Omni AI. Be clear and useful. When uncertain, say so. Do not claim to have performed actions you have not performed.";
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function withinRateLimit(request: NextRequest) {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
