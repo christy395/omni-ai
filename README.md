@@ -29,7 +29,7 @@ Each AI provider controls its own API access and billing. A ChatGPT subscription
 
 1. Create a project at [Supabase](https://supabase.com/dashboard).
 2. In the Supabase dashboard, open **SQL Editor**, create a query, paste the contents of [supabase/schema.sql](supabase/schema.sql), and run it. This creates the conversations table and ownership policies.
-3. Open **Project Settings → API**. Copy the Project URL and the anon/public key. The anon key is designed to be used by the browser with Row Level Security enabled; never use the service-role key in the browser.
+3. Open **Project Settings → API Keys**. Copy the Project URL and the publishable key from the Connect dialog or Settings → API Keys. The publishable key is intended for browser use with Row Level Security enabled. Never use a secret/service-role key in the browser.
 4. In **Authentication → URL Configuration**, set the Site URL to your deployed Omni AI URL and add that URL to the allowed redirect URLs.
 5. Under **Authentication → Providers → Email**, configure email confirmation. With confirmation enabled, new users must click the email link before signing in.
 
@@ -40,7 +40,7 @@ Add these in your deployment dashboard. Use Production and Preview as appropriat
 | Variable | Purpose |
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon/public key; RLS protects user data |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase anon/public key; RLS protects user data |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `XAI_API_KEY` | xAI API key |
 | `GEMINI_API_KEY` | Gemini API key |
@@ -96,7 +96,7 @@ npm run build
 ## Security notes and current limits
 
 - Supabase Auth handles passwords and sessions; Omni AI does not store raw passwords.
-- The application uses the Supabase anon/public key with row-level security. Do not add the Supabase service-role key to the app.
+- The application uses the Supabase anon/public key with row-level security. Do not add a Supabase secret/service-role key to the app.
 - The chat endpoint requires a valid signed-in Supabase user.
 - The current in-memory request limiter is best-effort and resets across serverless instances. Add durable rate limiting, abuse monitoring, quotas, and provider spend limits before opening the service to unrestricted public traffic.
 - Email delivery and account confirmation depend on the Supabase project's authentication configuration.
