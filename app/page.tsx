@@ -5,11 +5,12 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   AlertCircle, ArrowUpRight, Bot, Check, ChevronDown, CircleHelp,
-  Copy, FileText, Globe2, Image as ImageIcon, Loader2, Menu,
+  Copy, FileText, Globe2, Image as ImageIcon, Loader2, LogOut, LockKeyhole, Mail, Menu,
   MessageSquare, Paperclip, PanelLeftClose, PanelLeftOpen, Plus,
   Send, Settings, ShieldCheck, Sparkles, SquarePen, Trash2, X, Zap
 } from "lucide-react";
 import { MODELS, PROVIDER_NAMES, type ModelOption, type ProviderId } from "@/lib/models";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type Attachment = { id: string; name: string; kind: "image" | "text"; data?: string; text?: string };
 type Alternate = { modelId: string; answer: string; error?: string };
@@ -66,34 +67,118 @@ export default function HomePage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const deletedIdsRef = useRef<string[]>([]);
+  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+  const [session, setSession] = useState<import("@supabase/supabase-js").Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      const parsed = saved ? JSON.parse(saved) as Conversation[] : [];
-      if (Array.isArray(parsed) && parsed.length) {
-        setConversations(parsed);
-        setActiveId(parsed[0].id);
-      } else {
-        const fresh = newConversation();
-        setConversations([fresh]);
-        setActiveId(fresh.id);
-      }
-    } catch {
-      const fresh = newConversation();
-      setConversations([fresh]);
-      setActiveId(fresh.id);
+    if (!supabase) {
+      setAuthReady(true);
+      return;
     }
-    try { setAccessCode(window.localStorage.getItem("omni-ai-access-code") || ""); } catch { /* local storage may be unavailable */ }
-    setReady(true);
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) {
+        setSession(data.session);
+        setAuthReady(true);
+      }
+    }).catch(() => {
+      if (mounted) setAuthReady(true);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      if (!nextSession) {
+        setConversations([]);
+        setActiveId("");
+        setReady(false);
+      }
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [supabase]);
+
+  useEffect(() => {
     fetch("/api/providers").then((res) => res.ok ? res.json() : null)
       .then((data) => data?.providers && setProviderStatuses(data.providers))
       .catch(() => undefined);
+    try { setAccessCode(window.localStorage.getItem("omni-ai-access-code") || ""); } catch { /* storage may be unavailable */ }
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
-    try {
+    if (!authReady || !supabase) return;
+    if (!session) {
+      setReady(false);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      setReady(false);
+      try {
+        const headers = { Authorization: \`Bearer \${session.access_token}\` };
+        const response = await fetch("/api/conversations", { headers });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || "Cloud storage could not be reached.");
+        }
+        const data = await response.json();
+        let saved = Array.isArray(data.conversations) ? data.conversations as Conversation[] : [];
+        if (!saved.length) {
+          let legacy: Conversation[] = [];
+          try {
+            const raw = window.localStorage.getItem(STORAGE_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(parsed)) legacy = parsed.slice(0, 200);
+          } catch { /* Ignore invalid legacy browser data. */ }
+          if (legacy.length) {
+            const migrated = await fetch("/api/conversations", {
+              method: "POST",
+              headers: { ...headers, "Content-Type": "application/json" },
+              body: JSON.stringify({ conversations: legacy, deletedIds: [] })
+            });
+            if (!migrated.ok) throw new Error("Your previous browser chats could not be imported. Check the database setup.");
+            saved = legacy;
+          }
+        }
+        if (!saved.length) saved = [newConversation()];
+        if (!cancelled) {
+          setConversations(saved);
+          setActiveId(saved[0]?.id || "");
+          setReady(true);
+        }
+      } catch (error) {
+        let backup: Conversation[] = [];
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) backup = parsed.slice(0, 200);
+        } catch { /* No local backup. */ }
+        if (!cancelled) {
+          const fallback = backup.length ? backup : [newConversation()];
+          setConversations(fallback);
+          setActiveId(fallback[0].id);
+          setNotice(error instanceof Error ? error.message : "Cloud chat storage is unavailable. Check Supabase setup.");
+          setReady(true);
+        }
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [authReady, session, supabase]);
+
+  useEffect(() => {
+    if (!ready || !session || !supabase) return;
+    const timer = window.setTimeout(() => {
+      const deletedIds = [...new Set(deletedIdsRef.current)];
       const safe = conversations.map((conversation) => ({
         ...conversation,
         messages: conversation.messages.map(({ images, ...message }) => ({
@@ -103,11 +188,26 @@ export default function HomePage() {
             : message.content
         }))
       }));
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
-    } catch {
-      setNotice("Browser storage is full. Older chats may not be saved.");
-    }
-  }, [conversations, ready]);
+      void fetch("/api/conversations", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: \`Bearer \${session.access_token}\`
+        },
+        body: JSON.stringify({ conversations: safe, deletedIds })
+      }).then(async (response) => {
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || "Cloud save failed.");
+        }
+        deletedIdsRef.current = deletedIdsRef.current.filter((id) => !deletedIds.includes(id));
+        setNotice((current) => current.startsWith("Cloud sync") || current.startsWith("Could not save") ? "" : current);
+      }).catch((error) => {
+        setNotice(\`Cloud sync failed: \${error instanceof Error ? error.message : "Please check your connection."}\`);
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [conversations, ready, session, supabase]);
 
   const activeConversation = conversations.find((item) => item.id === activeId);
   const activeModel = modelFor(activeConversation?.modelId || DEFAULT_MODEL);
@@ -120,6 +220,41 @@ export default function HomePage() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [activeConversation?.messages.length, busy]);
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || authBusy) return;
+    setAuthBusy(true);
+    setAuthError("");
+    setAuthMessage("");
+    try {
+      const email = authEmail.trim();
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password: authPassword,
+          options: { emailRedirectTo: window.location.origin }
+        });
+        if (error) throw error;
+        if (!data.session) setAuthMessage("Account created. Check your email for the confirmation link, then sign in.");
+        else setAuthMessage("Your account is ready.");
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password: authPassword });
+        if (error) throw error;
+      }
+      setAuthPassword("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Authentication failed. Please try again.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function signOut() {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) setNotice("Could not sign out. Please try again.");
+  }
 
   function updateConversation(id: string, updater: (conversation: Conversation) => Conversation) {
     setConversations((current) => current.map((conversation) =>
@@ -151,6 +286,7 @@ export default function HomePage() {
 
   function deleteConversation(id: string) {
     if (busy) return;
+    deletedIdsRef.current.push(id);
     const remaining = conversations.filter((conversation) => conversation.id !== id);
     if (remaining.length) {
       setConversations(remaining);
@@ -230,7 +366,11 @@ export default function HomePage() {
     const requestModel = async (model: ModelOption) => {
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(accessCode ? { "x-omni-access-code": accessCode } : {}) },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: \`Bearer \${session?.access_token || ""}\`,
+          ...(accessCode ? { "x-omni-access-code": accessCode } : {})
+        },
         body: JSON.stringify({
           provider: model.provider,
           model: model.id,
@@ -301,6 +441,39 @@ export default function HomePage() {
     }
   }
 
+  if (!authReady) {
+    return <main className="auth-shell"><div className="auth-card"><div className="auth-mark"><Sparkles size={22} /></div><p className="auth-kicker">OMNI AI WORKSPACE</p><h1>Loading your account</h1><p className="auth-description">Checking your secure sign-in session…</p><div className="auth-spinner"><Loader2 className="spin" size={22} /></div></div></main>;
+  }
+  if (!supabase) {
+    return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={22} /></div><p className="auth-kicker">ACCOUNT SETUP REQUIRED</p><h1>Connect your database</h1><p className="auth-description">Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to your Vercel environment variables, then redeploy Omni AI.</p><a className="auth-submit auth-link-button" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase <ArrowUpRight size={16} /></a></section></main>;
+  }
+  if (!session) {
+    return (
+      <main className="auth-shell">
+        <section className="auth-card">
+          <div className="auth-mark"><Sparkles size={22} /></div>
+          <p className="auth-kicker">YOUR PERSONAL AI WORKSPACE</p>
+          <h1>{authMode === "signup" ? "Create your account" : "Welcome back"}</h1>
+          <p className="auth-description">{authMode === "signup" ? "Create an account to keep your conversations synced across your devices." : "Sign in to continue to your saved AI conversations."}</p>
+          <form className="auth-form" onSubmit={submitAuth}>
+            <label><span><Mail size={14} /> Email address</span><input type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" required /></label>
+            <label><span><LockKeyhole size={14} /> Password</span><input type="password" autoComplete={authMode === "signup" ? "new-password" : "current-password"} minLength={8} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} placeholder="At least 8 characters" required /></label>
+            <button className="auth-submit" type="submit" disabled={authBusy}>{authBusy ? <Loader2 className="spin" size={17} /> : null}{authMode === "signup" ? "Create account" : "Sign in"}</button>
+          </form>
+          {authError && <div className="auth-feedback auth-error"><AlertCircle size={15} />{authError}</div>}
+          {authMessage && <div className="auth-feedback auth-success"><Check size={15} />{authMessage}</div>}
+          <button className="auth-switch" onClick={() => { setAuthMode((mode) => mode === "signin" ? "signup" : "signin"); setAuthError(""); setAuthMessage(""); }}>
+            {authMode === "signup" ? "Already have an account? Sign in" : "New to Omni AI? Create an account"}
+          </button>
+          <p className="auth-privacy">Your conversations are private to your account. Provider API keys stay on the server.</p>
+        </section>
+      </main>
+    );
+  }
+  if (!ready) {
+    return <main className="auth-shell"><div className="auth-card"><div className="auth-mark"><Sparkles size={22} /></div><h1>Loading your chats</h1><p className="auth-description">Syncing your saved conversations…</p><div className="auth-spinner"><Loader2 className="spin" size={22} /></div></div></main>;
+  }
+
   const showWelcome = !activeConversation?.messages.length;
 
   return (
@@ -349,7 +522,7 @@ export default function HomePage() {
           <div className="sidebar-status"><span className={configuredCount ? "status-dot online" : "status-dot"}></span>{sidebarOpen && <span>{configuredCount ? `${configuredCount} provider${configuredCount === 1 ? "" : "s"} connected` : "Connect an AI provider"}</span>}</div>
           <button className="profile-button" onClick={() => setShowSettings(true)}>
             <div className="avatar">O</div>
-            {sidebarOpen && <><span className="profile-name">Omni AI</span><Settings size={16} className="profile-settings" /></>}
+            {sidebarOpen && <><span className="profile-name">{session.user.email || "Your account"}</span><Settings size={16} className="profile-settings" /></>}
           </button>
         </div>
       </aside>
@@ -364,6 +537,7 @@ export default function HomePage() {
           <div className="topbar-right">
             <div className="secure-label"><ShieldCheck size={14} /> Server-side keys</div>
             <button className="settings-button" onClick={() => setShowSettings(true)}><Settings size={16} /><span>Settings</span></button>
+            <button className="settings-button" onClick={() => void signOut()} title="Sign out"><LogOut size={16} /><span>Sign out</span></button>
           </div>
         </header>
 
@@ -388,7 +562,7 @@ export default function HomePage() {
                   <div className="quick-icon green"><Globe2 size={18} /></div><strong>Compare models</strong><span>See different AI perspectives</span><ArrowUpRight size={15} className="quick-arrow" />
                 </button>
               </div>
-              <div className="welcome-footnote"><ShieldCheck size={14} /> Your API keys stay on your server. Chats are saved in this browser.</div>
+              <div className="welcome-footnote"><ShieldCheck size={14} /> Signed in as {session.user.email}. Chats sync securely to your account.</div>
             </div>
           ) : (
             <div className="messages-wrap">
