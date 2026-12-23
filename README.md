@@ -84,16 +84,16 @@ Set provider keys in your hosting dashboard. Never commit `.env.local` or put pr
 
 ## Model catalogue
 
-Model identifiers live in `lib/models.ts`. The list includes current example IDs for:
+The starter catalogue uses these provider model IDs as editable examples:
 
-- OpenAI: GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna.
-- xAI: Grok 4.7 and Grok 4.6.
-- Google: Gemini 4 Argon, Gemini 3.8 Flash, Gemini 3.5 Flash.
-- Z.ai: GLM-5.4, GLM-5.3 Flash, GLM-5.3.
-- Anthropic: Claude Opus 5.6, Sonnet 5.6, and Haiku 5.5.
-- Custom: Christy AI 1 Nano.
+- OpenAI: `gpt-4.1`, `gpt-4.1-mini`, `o3-mini`
+- xAI: `grok-3`, `grok-3-mini`
+- Google Gemini: `gemini-2.5-pro`, `gemini-2.5-flash`
+- Z.ai GLM: `glm-4.5`, `glm-4.5-air`
+- Anthropic: Claude Sonnet 4, Claude Opus 4.1, and Claude Haiku
+- Custom: Christy AI 1 Nano
 
-Model access depends on your provider account, region, project, and billing status. If a model is unavailable to your key, edit its ID in `lib/models.ts` to one enabled for your account. The provider API remains the source of truth.
+Provider catalogues change and access depends on your account, region, and billing. If a model ID is unavailable to your key, edit it in `lib/models.ts` to an ID supported by your provider. The app does not grant access to any model or include provider credits.
 
 ## Deploy
 
