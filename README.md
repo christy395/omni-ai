@@ -2,50 +2,71 @@
 
 **One workspace. Every model.**
 
-Omni AI is a multi-provider AI chat workspace built with Next.js, React, and TypeScript. It includes model switching, browser-saved conversations, side-by-side model comparison, image and text-file attachments, and a server-side provider API layer.
+Omni AI is a multi-provider AI chat workspace built with Next.js, React, TypeScript, and Supabase. It includes individual accounts, private cloud-synced conversations, model switching, side-by-side model comparison, file attachments, and server-side provider adapters.
 
-## Included
+## Features
 
-- Chat with OpenAI, xAI Grok, Google Gemini, Z.ai GLM, Anthropic Claude, and your own Christy AI 1 Nano endpoint.
+- Email/password account creation and sign-in through Supabase Auth.
+- Private conversation history synced to a user's Supabase database and available across devices.
+- Automatic import of existing browser-saved chats the first time an account signs in.
+- Per-user row-level database security; users can only access their own conversation rows.
+- Chat with OpenAI, xAI Grok, Google Gemini, Z.ai GLM, Anthropic Claude, and your own Christy AI endpoint.
 - Compare two models on the same prompt.
-- Keep multiple conversations in a recent-chat sidebar.
-- Save conversation text in the browser using localStorage.
-- Attach one image (up to 2 MB) or text files such as TXT, Markdown, CSV, JSON, XML, and LOG (up to 4 MB each).
+- Attach one image (up to 2 MB) or text files such as TXT, Markdown, CSV, JSON, XML, and LOG.
 - Render assistant responses as Markdown, including code blocks and tables.
 - Keep provider API keys in server environment variables instead of the browser.
-- Optional shared workspace access code and a basic per-instance request limit.
 
 ## Requirements
 
 - Node.js 20 or newer.
-- An API key for each provider you want to enable.
+- A Supabase project for accounts and cloud chat storage.
+- An API key for each AI provider you want to enable.
 - A deployment host that supports the Next.js Node.js runtime.
 
-Each provider bills and controls its own API access. A ChatGPT subscription is not an OpenAI API key or API credit.
+Each AI provider controls its own API access and billing. A ChatGPT subscription is not an OpenAI API key or API credit.
+
+## Configure Supabase
+
+1. Create a project at [Supabase](https://supabase.com/dashboard).
+2. In the Supabase dashboard, open **SQL Editor**, create a query, paste the contents of [supabase/schema.sql](supabase/schema.sql), and run it. This creates the conversations table and ownership policies.
+3. Open **Project Settings → API**. Copy the Project URL and the anon/public key. The anon key is designed to be used by the browser with Row Level Security enabled; never use the service-role key in the browser.
+4. In **Authentication → URL Configuration**, set the Site URL to your deployed Omni AI URL and add that URL to the allowed redirect URLs.
+5. Under **Authentication → Providers → Email**, configure email confirmation. With confirmation enabled, new users must click the email link before signing in.
+
+## Environment variables
+
+Add these in your deployment dashboard. Use Production and Preview as appropriate, then redeploy.
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon/public key; RLS protects user data |
+| `OPENAI_API_KEY` | OpenAI API key |
+| `XAI_API_KEY` | xAI API key |
+| `GEMINI_API_KEY` | Gemini API key |
+| `GLM_API_KEY` | Z.ai API key |
+| `ANTHROPIC_API_KEY` | Anthropic API key |
+| `CHRISTY_AI_API_KEY` | API key for your own Christy AI service |
+| `CHRISTY_AI_BASE_URL` | Christy AI OpenAI-compatible API base URL |
+| `CHRISTY_AI_MODEL` | Optional upstream model name/alias |
+| `OMNI_ACCESS_CODE` | Optional additional shared workspace gate |
+
+Never put provider keys or a Supabase service-role key in a `NEXT_PUBLIC_*` variable, source file, or GitHub commit.
+
+## Christy AI API format
+
+The Christy adapter expects an OpenAI-compatible endpoint with a `/chat/completions` path and Bearer-key authentication. `CHRISTY_AI_BASE_URL` is the base URL before that path. If your model service uses another request format, its adapter in `app/api/chat/route.ts` must be changed to match. Omni AI does not train or host the Christy model itself.
 
 ## Run locally
 
-1. Clone this repository and enter the folder.
-2. Install dependencies:
+```bash
+npm install
+cp .env.example .env.local
+# Fill in Supabase URL/key and the provider keys you want to use.
+npm run dev
+```
 
-   ```bash
-   npm install
-   ```
-
-3. Copy the environment template:
-
-   ```bash
-   cp .env.example .env.local
-   ```
-
-4. Add the API keys you actually use to `.env.local`.
-5. Start the development server:
-
-   ```bash
-   npm run dev
-   ```
-
-6. Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000).
 
 Before deploying, run:
 
@@ -54,89 +75,47 @@ npm run typecheck
 npm run build
 ```
 
-## Provider configuration
-
-Set provider keys in your hosting dashboard. Never commit `.env.local` or put provider keys in client-side code.
-
-| Environment variable | Purpose |
-| --- | --- |
-| `OPENAI_API_KEY` | OpenAI API key |
-| `OPENAI_BASE_URL` | Optional OpenAI-compatible base URL; defaults to the official OpenAI API |
-| `XAI_API_KEY` | xAI API key for Grok |
-| `XAI_BASE_URL` | Optional xAI API base URL; defaults to `https://api.x.ai/v1` |
-| `GEMINI_API_KEY` | Google AI Studio / Gemini API key |
-| `GLM_API_KEY` | Z.ai API key |
-| `GLM_BASE_URL` | Optional Z.ai API base URL; defaults to `https://api.z.ai/api/paas/v4` |
-| `ANTHROPIC_API_KEY` | Anthropic API key |
-| `CHRISTY_AI_API_KEY` | API key for your own Christy AI service |
-| `CHRISTY_AI_BASE_URL` | Base URL for the Christy AI OpenAI-compatible API |
-| `CHRISTY_AI_MODEL` | Optional upstream model name/alias for Christy AI |
-| `OMNI_ACCESS_CODE` | Optional shared passcode for a private single-workspace deployment |
-
-### API formats used
-
-- OpenAI and xAI use their Responses API.
-- Gemini uses the Gemini `generateContent` API.
-- Anthropic uses the Messages API.
-- Z.ai GLM and Christy AI use an OpenAI-compatible `/chat/completions` endpoint.
-
-**Christy AI requirement:** this starter expects your model service to expose an OpenAI-compatible API at `CHRISTY_AI_BASE_URL`, with a `/chat/completions` path and Bearer-key authentication. If your model uses a different request format, its adapter in `app/api/chat/route.ts` must be changed to match the actual endpoint. The app does not train or host the Christy model itself.
-
-## Model catalogue
-
-The starter catalogue uses these provider model IDs as editable examples:
-
-- OpenAI: `gpt-4.1`, `gpt-4.1-mini`, `o3-mini`
-- xAI: `grok-3`, `grok-3-mini`
-- Google Gemini: `gemini-2.5-pro`, `gemini-2.5-flash`
-- Z.ai GLM: `glm-4.5`, `glm-4.5-air`
-- Anthropic: Claude Sonnet 4, Claude Opus 4.1, and Claude Haiku
-- Custom: Christy AI 1 Nano
-
-Provider catalogues change and access depends on your account, region, and billing. If a model ID is unavailable to your key, edit it in `lib/models.ts` to an ID supported by your provider. The app does not grant access to any model or include provider credits.
-
 ## Deploy
 
-A straightforward option is to import this GitHub repository into a Next.js-compatible host such as Vercel:
+1. Import `christy395/omni-ai` into Vercel.
+2. Keep the detected Next.js framework and default build command `npm run build`.
+3. Add the two Supabase environment variables and the provider API keys you intend to use.
+4. Deploy, open the site, and create an account.
+5. Test by creating a chat, signing out, and signing back in. Your saved conversation should return.
+6. Configure the Supabase Site URL and allowed redirect URL to match your final domain.
 
-1. Import `christy395/omni-ai`.
-2. Keep the detected Next.js framework and the default build command `npm run build`.
-3. Add provider keys as encrypted environment variables in the host dashboard.
-4. Set `OMNI_ACCESS_CODE` to a long, private value for a personal/publicly reachable deployment.
-5. Deploy, then open the app's Settings panel and enter the same access code.
-6. Add only the API keys you plan to use, and check the provider status in Settings.
+## What is saved
 
-The shared passcode is a simple gate, not individual user accounts. Do not distribute the passcode publicly. For a multi-user public product, add proper authentication, server-side per-user authorization, durable rate limiting, abuse monitoring, and provider spend limits before launch. The included in-memory rate limiter is a best-effort guard and may reset or behave differently across serverless instances.
+- Conversation titles, selected model IDs, user/assistant text, timestamps, and comparison responses are stored in Supabase under the signed-in user's ID.
+- Existing local browser chats are imported the first time a new account has no cloud conversations.
+- Image bytes are not stored in the conversation database. The conversation keeps an image-attachment marker; attach the image again to send it after signing in on another device.
+- Text file contents included in a submitted prompt are part of that conversation's saved message text.
+- Provider API keys remain in Vercel environment variables, not user profiles or conversation records.
+- Prompts and attachments are sent to the AI provider selected for that request. Review that provider's privacy and data-retention terms.
 
-## Data and privacy behavior
+## Security notes and current limits
 
-- Conversation history is stored in that browser's localStorage. There is no database, account system, or cross-device sync in this version.
-- Image data is not persisted with local chat history. After a reload, the image itself must be attached again to be sent to a model.
-- Text file contents are inserted into the user prompt and sent to the selected provider when you submit.
-- Prompts and attachments are sent to whichever AI provider you choose. Review that provider's privacy and retention terms.
-- Provider API keys are read by server routes and are not intentionally returned to the browser.
-
-## Current scope and limitations
-
-This is a complete runnable first version, but not a finished multi-user SaaS product. It does not yet include user sign-in, a server database, cross-device chat sync, subscription billing, PDF extraction, web search tools, voice mode, or token streaming. Responses are returned after the provider finishes generating them. Add those capabilities only with the infrastructure and access controls they require.
+- Supabase Auth handles passwords and sessions; Omni AI does not store raw passwords.
+- The application uses the Supabase anon/public key with row-level security. Do not add the Supabase service-role key to the app.
+- The chat endpoint requires a valid signed-in Supabase user.
+- The current in-memory request limiter is best-effort and resets across serverless instances. Add durable rate limiting, abuse monitoring, quotas, and provider spend limits before opening the service to unrestricted public traffic.
+- Email delivery and account confirmation depend on the Supabase project's authentication configuration.
+- This version does not include billing, team workspaces, passwordless login, or persistent image storage.
 
 ## Project structure
 
 ```
 app/
   api/
-    chat/route.ts       Provider adapter and chat endpoint
-    providers/route.ts  Safe provider connection status
-  globals.css           Responsive visual system
-  layout.tsx            App metadata and root layout
-  manifest.ts           Installable web app metadata
-  page.tsx              Chat workspace UI
+    chat/route.ts
+    conversations/route.ts
+    providers/route.ts
+  globals.css
+  layout.tsx
+  page.tsx
 lib/
-  models.ts             Model and provider catalogue
-public/
-  icon.svg              App icon
+  models.ts
+  supabase.ts
+supabase/
+  schema.sql
 ```
-
-## License
-
-No license has been added yet. Add a license file before accepting external contributions or redistributing the project.
