@@ -255,7 +255,7 @@ async function callAnthropic(model: string, key: string, messages: ChatMessage[]
 export async function POST(request: NextRequest) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     const accessToken = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!supabaseUrl || !supabaseAnonKey || !accessToken) {
       return fail("Please sign in to use Omni AI.", 401);
