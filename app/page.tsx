@@ -10,7 +10,7 @@ import {
   Send, Settings, ShieldCheck, Sparkles, SquarePen, Trash2, X, Zap
 } from "lucide-react";
 import { MODELS, PROVIDER_NAMES, type ModelOption, type ProviderId } from "@/lib/models";
-import { getSupabaseBrowserClient } from "@/lib/supabase";
+
 
 type Attachment = { id: string; name: string; kind: "image" | "text"; data?: string; text?: string };
 type Alternate = { modelId: string; answer: string; error?: string };
@@ -33,6 +33,7 @@ type ProviderStatus = {
   modelOverride?: string;
 };
 type CredentialDraft = { apiKey: string; baseUrl: string; modelOverride: string };
+type OmniSession = { user: { id: string; email: string } };
 const PROVIDER_CATALOG: ProviderStatus[] = (Object.keys(PROVIDER_NAMES) as ProviderId[]).map((id) => ({
   id,
   name: PROVIDER_NAMES[id],
@@ -94,8 +95,8 @@ export default function HomePage() {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const deletedIdsRef = useRef<string[]>([]);
-  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
-  const [session, setSession] = useState<import("@supabase/supabase-js").Session | null>(null);
+  const [session, setSession] = useState<OmniSession | null>(null);
+  const [databaseConfigured, setDatabaseConfigured] = useState(true);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authEmail, setAuthEmail] = useState("");
@@ -105,33 +106,23 @@ export default function HomePage() {
   const [authMessage, setAuthMessage] = useState("");
 
   useEffect(() => {
-    if (!supabase) {
-      setAuthReady(true);
-      return;
-    }
     let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (mounted) {
-        setSession(data.session);
-        setAuthReady(true);
-      }
-    }).catch(() => {
-      if (mounted) setAuthReady(true);
-    });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!mounted) return;
-      setSession(nextSession);
-      if (!nextSession) {
-        setConversations([]);
-        setActiveId("");
-        setReady(false);
-      }
-    });
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, [supabase]);
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!mounted) return;
+        setDatabaseConfigured(response.ok);
+        if (response.ok) setSession(data.user || null);
+        else setSession(null);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setDatabaseConfigured(false);
+        setSession(null);
+      })
+      .finally(() => { if (mounted) setAuthReady(true); });
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     try { setAccessCode(window.localStorage.getItem("omni-ai-access-code") || ""); } catch { /* storage may be unavailable */ }
@@ -145,7 +136,7 @@ export default function HomePage() {
       return;
     }
     let cancelled = false;
-    fetch("/api/credentials", { headers: { Authorization: `Bearer ${session.access_token}` } })
+    fetch("/api/credentials")
       .then(async (response) => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Could not load API key status.");
@@ -171,7 +162,7 @@ export default function HomePage() {
   }, [session]);
 
   useEffect(() => {
-    if (!authReady || !supabase) return;
+    if (!authReady) return;
     if (!session) {
       setReady(false);
       return;
@@ -180,8 +171,7 @@ export default function HomePage() {
     const load = async () => {
       setReady(false);
       try {
-        const headers = { Authorization: `Bearer ${session.access_token}` };
-        const response = await fetch("/api/conversations", { headers });
+        const response = await fetch("/api/conversations");
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
           throw new Error(data.error || "Cloud storage could not be reached.");
@@ -198,7 +188,7 @@ export default function HomePage() {
           if (legacy.length) {
             const migrated = await fetch("/api/conversations", {
               method: "POST",
-              headers: { ...headers, "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ conversations: legacy, deletedIds: [] })
             });
             if (!migrated.ok) throw new Error("Your previous browser chats could not be imported. Check the database setup.");
@@ -220,17 +210,17 @@ export default function HomePage() {
           const fallback = [newConversation()];
           setConversations(fallback);
           setActiveId(fallback[0].id);
-          setNotice(error instanceof Error ? error.message : "Cloud chat storage is unavailable. Check Supabase setup.");
+          setNotice(error instanceof Error ? error.message : "Cloud chat storage is unavailable. Check MongoDB setup.");
           setReady(true);
         }
       }
     };
     void load();
     return () => { cancelled = true; };
-  }, [authReady, session, supabase]);
+  }, [authReady, session]);
 
   useEffect(() => {
-    if (!ready || !session || !supabase) return;
+    if (!ready || !session) return;
     const timer = window.setTimeout(() => {
       const deletedIds = [...new Set(deletedIdsRef.current)];
       const safe = conversations.map((conversation) => ({
@@ -245,8 +235,7 @@ export default function HomePage() {
       void fetch("/api/conversations", {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({ conversations: safe, deletedIds })
       }).then(async (response) => {
@@ -261,7 +250,7 @@ export default function HomePage() {
       });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [conversations, ready, session, supabase]);
+  }, [conversations, ready, session]);
 
   const activeConversation = conversations.find((item) => item.id === activeId);
   const activeModel = modelFor(activeConversation?.modelId || DEFAULT_MODEL);
@@ -277,26 +266,23 @@ export default function HomePage() {
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase || authBusy) return;
+    if (authBusy) return;
     setAuthBusy(true);
     setAuthError("");
     setAuthMessage("");
     try {
-      const email = authEmail.trim();
-      if (authMode === "signup") {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password: authPassword,
-          options: { emailRedirectTo: window.location.origin }
-        });
-        if (error) throw error;
-        if (!data.session) setAuthMessage("Account created. Check your email for the confirmation link, then sign in.");
-        else setAuthMessage("Your account is ready.");
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password: authPassword });
-        if (error) throw error;
-      }
+      const endpoint = authMode === "signup" ? "/api/auth/register" : "/api/auth/login";
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: authEmail.trim(), password: authPassword })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Authentication failed. Please try again.");
+      setSession(data.user || null);
+      setDatabaseConfigured(true);
       setAuthPassword("");
+      setAuthMessage(authMode === "signup" ? "Your account is ready." : "");
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Authentication failed. Please try again.");
     } finally {
@@ -305,16 +291,22 @@ export default function HomePage() {
   }
 
   async function signOut() {
-    if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) setNotice("Could not sign out. Please try again.");
+    const response = await fetch("/api/auth/logout", { method: "POST" });
+    if (!response.ok) {
+      setNotice("Could not sign out. Please try again.");
+      return;
+    }
+    setSession(null);
+    setConversations([]);
+    setActiveId("");
+    setReady(false);
+    setProviderStatuses(PROVIDER_CATALOG);
+    setCredentialDrafts(EMPTY_CREDENTIAL_DRAFTS);
   }
 
   async function refreshCredentialStatus() {
     if (!session) return;
-    const response = await fetch("/api/credentials", {
-      headers: { Authorization: `Bearer ${session.access_token}` }
-    });
+    const response = await fetch("/api/credentials");
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not refresh API key status.");
     setProviderStatuses(data.providers || []);
@@ -340,8 +332,7 @@ export default function HomePage() {
       const response = await fetch("/api/credentials", {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({
           provider,
@@ -371,10 +362,7 @@ export default function HomePage() {
     try {
       const response = await fetch("/api/credentials", {
         method: "DELETE",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider })
       });
       const data = await response.json().catch(() => ({}));
@@ -504,7 +492,6 @@ export default function HomePage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token || ""}`,
           ...(accessCode ? { "x-omni-access-code": accessCode } : {})
         },
         body: JSON.stringify({
@@ -580,8 +567,8 @@ export default function HomePage() {
   if (!authReady) {
     return <main className="auth-shell"><div className="auth-card"><div className="auth-mark"><Sparkles size={22} /></div><p className="auth-kicker">OMNI AI WORKSPACE</p><h1>Loading your account</h1><p className="auth-description">Checking your secure sign-in session…</p><div className="auth-spinner"><Loader2 className="spin" size={22} /></div></div></main>;
   }
-  if (!supabase) {
-    return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={22} /></div><p className="auth-kicker">ACCOUNT SETUP REQUIRED</p><h1>Connect your database</h1><p className="auth-description">Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or legacy NEXT_PUBLIC_SUPABASE_ANON_KEY) to your Vercel environment variables, then redeploy Omni AI.</p><a className="auth-submit auth-link-button" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase <ArrowUpRight size={16} /></a></section></main>;
+  if (!databaseConfigured) {
+    return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={22} /></div><p className="auth-kicker">ACCOUNT SETUP REQUIRED</p><h1>Connect your database</h1><p className="auth-description">Add MONGODB_URI to your Vercel environment variables, then redeploy Omni AI.</p><a className="auth-submit auth-link-button" href="https://www.mongodb.com/atlas/database" target="_blank" rel="noreferrer">Open MongoDB Atlas <ArrowUpRight size={16} /></a></section></main>;
   }
   if (!session) {
     return (
