@@ -21,7 +21,7 @@ Each user creates and pays for their own provider account and API usage. Omni AI
 1. Create a project at [Supabase](https://supabase.com/dashboard).
 2. Open **SQL Editor**, paste the full contents of [supabase/schema.sql](supabase/schema.sql), and run it. This creates the conversation table and the private provider-key table.
 3. Open **Project Settings → API**. Copy the Project URL and the publishable/anon key.
-4. Copy the **service_role/secret key** for server use only. It must never be exposed with a `NEXT_PUBLIC_` prefix or placed in client-side code.
+4. Copy the legacy **service_role JWT key** for server use only (not the publishable/anon key). It must never be exposed with a `NEXT_PUBLIC_` prefix or placed in client-side code.
 5. In **Authentication → URL Configuration**, set the Site URL to your deployed Omni AI URL and add that URL to the allowed redirect URLs.
 6. Configure email confirmation under **Authentication → Providers → Email**. When enabled, users must confirm their email before signing in.
 
