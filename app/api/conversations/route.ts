@@ -1,5 +1,7 @@
-import { createClient } from "@supabase/supabase-js";
+import { ObjectId } from "mongodb";
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { getMongoDb } from "@/lib/mongodb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,26 +17,6 @@ type SafeMessage = {
 
 function fail(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
-}
-
-function getSupabase(request: NextRequest) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!url || !anonKey || !token) return null;
-  const supabase = createClient(url, anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-  return { supabase, token };
-}
-
-async function authenticatedUser(request: NextRequest) {
-  const context = getSupabase(request);
-  if (!context) return null;
-  const { data, error } = await context.supabase.auth.getUser(context.token);
-  if (error || !data.user) return null;
-  return { ...context, user: data.user };
 }
 
 function safeMessages(value: unknown): SafeMessage[] {
@@ -67,70 +49,78 @@ function safeMessages(value: unknown): SafeMessage[] {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await authenticatedUser(request);
-  if (!auth) return fail("Please sign in to access your saved chats.", 401);
-
-  const { data, error } = await auth.supabase
-    .from("conversations")
-    .select("id,title,model_id,messages,updated_at")
-    .eq("user_id", auth.user.id)
-    .order("updated_at", { ascending: false })
-    .limit(200);
-
-  if (error) return fail("Could not load saved chats. Check that the Supabase conversations table has been created.", 503);
-
-  const conversations = (data || []).map((row: any) => ({
-    id: row.id,
-    title: row.title,
-    modelId: row.model_id,
-    messages: safeMessages(row.messages),
-    updatedAt: Date.parse(row.updated_at) || Date.now()
-  }));
-  return NextResponse.json({ conversations });
+  try {
+    const user = await getCurrentUser(request);
+    if (!user) return fail("Please sign in to access your saved chats.", 401);
+    const db = await getMongoDb();
+    const rows = await db.collection("conversations")
+      .find({ userId: new ObjectId(user.id) })
+      .sort({ updatedAt: -1 })
+      .limit(200)
+      .toArray();
+    const conversations = rows.map((row: any) => ({
+      id: row.id,
+      title: row.title,
+      modelId: row.modelId,
+      messages: safeMessages(row.messages),
+      updatedAt: row.updatedAt instanceof Date ? row.updatedAt.getTime() : (Date.parse(row.updatedAt) || Date.now())
+    }));
+    return NextResponse.json({ conversations });
+  } catch (error) {
+    console.error("Omni AI conversation load error:", error);
+    return fail("Could not load saved chats. Check the MongoDB connection.", 503);
+  }
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await authenticatedUser(request);
-  if (!auth) return fail("Please sign in to save your chats.", 401);
+  try {
+    const user = await getCurrentUser(request);
+    if (!user) return fail("Please sign in to save your chats.", 401);
+    const body = await request.json().catch(() => null);
+    if (!body || !Array.isArray(body.conversations) || body.conversations.length > 200) return fail("Invalid conversation data.");
 
-  const body = await request.json().catch(() => null);
-  if (!body || !Array.isArray(body.conversations) || body.conversations.length > 200) {
-    return fail("Invalid conversation data.");
-  }
-
-  const rows = body.conversations.flatMap((item: any) => {
-    if (!item || typeof item.id !== "string" || typeof item.modelId !== "string") return [];
-    const messages = safeMessages(item.messages);
-    return [{
-      id: item.id.slice(0, 100),
-      user_id: auth.user.id,
-      title: typeof item.title === "string" ? item.title.slice(0, 160) : "New conversation",
-      model_id: item.modelId.slice(0, 120),
-      messages,
-      updated_at: new Date(
-        typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt)
+    const db = await getMongoDb();
+    const userId = new ObjectId(user.id);
+    const now = new Date();
+    const operations = body.conversations.flatMap((item: any) => {
+      if (!item || typeof item.id !== "string" || typeof item.modelId !== "string") return [];
+      const messages = safeMessages(item.messages);
+      const updatedAt = new Date(
+        typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) && item.updatedAt > 0
           ? item.updatedAt
           : Date.now()
-      ).toISOString()
-    }];
-  });
+      );
+      const document = {
+        id: item.id.slice(0, 100),
+        userId,
+        title: typeof item.title === "string" ? item.title.slice(0, 160) : "New conversation",
+        modelId: item.modelId.slice(0, 120),
+        messages,
+        updatedAt,
+        createdAt: now
+      };
+      return [{
+        updateOne: {
+          filter: { userId, id: document.id },
+          update: { $set: { title: document.title, modelId: document.modelId, messages, updatedAt }, $setOnInsert: { createdAt: now } },
+          upsert: true
+        }
+      }];
+    });
 
-  if (rows.length) {
-    const { error } = await auth.supabase.from("conversations").upsert(rows, { onConflict: "id" });
-    if (error) return fail("Could not save your chats. Check the Supabase table and row-level security policies.", 503);
+    if (operations.length) await db.collection("conversations").bulkWrite(operations, { ordered: false });
+    const deletedIds = Array.isArray(body.deletedIds)
+      ? body.deletedIds.filter((id: unknown): id is string => typeof id === "string").slice(0, 200)
+      : [];
+    if (deletedIds.length) {
+      await db.collection("conversations").deleteMany({
+        userId,
+        id: { $in: deletedIds.map((id) => id.slice(0, 100)) }
+      });
+    }
+    return NextResponse.json({ saved: operations.length, deleted: deletedIds.length });
+  } catch (error) {
+    console.error("Omni AI conversation save error:", error);
+    return fail("Could not save your chats to MongoDB.", 503);
   }
-
-  const deletedIds = Array.isArray(body.deletedIds)
-    ? body.deletedIds.filter((id: unknown): id is string => typeof id === "string").slice(0, 200)
-    : [];
-  if (deletedIds.length) {
-    const { error } = await auth.supabase
-      .from("conversations")
-      .delete()
-      .eq("user_id", auth.user.id)
-      .in("id", deletedIds);
-    if (error) return fail("Chats were saved, but one or more deletions could not be synced.", 503);
-  }
-
-  return NextResponse.json({ saved: rows.length, deleted: deletedIds.length });
 }
