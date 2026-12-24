@@ -33,6 +33,13 @@ type ProviderStatus = {
   modelOverride?: string;
 };
 type CredentialDraft = { apiKey: string; baseUrl: string; modelOverride: string };
+const PROVIDER_CATALOG: ProviderStatus[] = (Object.keys(PROVIDER_NAMES) as ProviderId[]).map((id) => ({
+  id,
+  name: PROVIDER_NAMES[id],
+  configured: false,
+  models: MODELS.filter((model) => model.provider === id).map(({ id: modelId, name }) => ({ id: modelId, name }))
+}));
+
 const EMPTY_CREDENTIAL_DRAFTS: Record<ProviderId, CredentialDraft> = {
   openai: { apiKey: "", baseUrl: "", modelOverride: "" },
   xai: { apiKey: "", baseUrl: "", modelOverride: "" },
@@ -73,7 +80,7 @@ export default function HomePage() {
   const [busy, setBusy] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
   const [compareModelId, setCompareModelId] = useState("gemini-2.5-flash");
-  const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
+  const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>(PROVIDER_CATALOG);
   const [showSettings, setShowSettings] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
@@ -132,7 +139,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!session) {
-      setProviderStatuses([]);
+      setProviderStatuses(PROVIDER_CATALOG);
       return;
     }
     let cancelled = false;
