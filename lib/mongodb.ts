@@ -1,6 +1,10 @@
 import { MongoClient, type Db } from "mongodb";
 
-const uri = process.env.MONGODB_URI;
+// Vercel's MongoDB Atlas integration exposes the connection string under
+// MONGODB_URI_MONGODB_URI. Keep MONGODB_URI as a fallback for local/manual setups.
+const uri =
+  process.env.MONGODB_URI_MONGODB_URI ||
+  process.env.MONGODB_URI;
 const databaseName = process.env.MONGODB_DB || "omni_ai";
 
 declare global {
@@ -11,7 +15,11 @@ declare global {
 let indexPromise: Promise<void> | undefined;
 
 export async function getMongoDb(): Promise<Db> {
-  if (!uri) throw new Error("MongoDB is not configured. Add MONGODB_URI in Vercel.");
+  if (!uri) {
+    throw new Error(
+      "MongoDB is not configured. Connect the Vercel MongoDB integration or add MONGODB_URI."
+    );
+  }
   let clientPromise = global.omniMongoClientPromise;
   if (!clientPromise) {
     clientPromise = new MongoClient(uri, {
