@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import { encryptProviderKey } from "@/lib/crypto";
 import { MODELS, PROVIDER_NAMES, type ProviderId } from "@/lib/models";
@@ -31,8 +32,9 @@ async function getContext(request: NextRequest) {
 function isSafeHttpsUrl(value: string) {
   try {
     const url = new URL(value);
-    const host = url.hostname.toLowerCase();
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return false;
+    if (isIP(host)) return false;
     if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return false;
     if (/^(127\.|10\.|192\.168\.|169\.254\.)/.test(host) || host === "::1" || host.startsWith("fc") || host.startsWith("fd")) return false;
     return true;
