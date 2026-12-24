@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { ObjectId } from "mongodb";
+import { getCurrentUser } from "@/lib/auth";
+import { getMongoDb } from "@/lib/mongodb";
 import { decryptProviderKey } from "@/lib/crypto";
 import { MODELS, type ProviderId } from "@/lib/models";
 
@@ -232,23 +234,14 @@ async function callAnthropic(model: string, key: string, messages: ChatMessage[]
 
 export async function POST(request: NextRequest) {
   try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const accessToken = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-    if (!supabaseUrl || !supabaseAnonKey || !accessToken) {
-      return fail("Please sign in to use Omni AI.", 401);
-    }
-    const authClient = createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: false, autoRefreshToken: false }
-    });
-    const { data: authData, error: authError } = await authClient.auth.getUser(accessToken);
-    if (authError || !authData.user) return fail("Your session has expired. Please sign in again.", 401);
+    const user = await getCurrentUser(request);
+    if (!user) return fail("Your session has expired. Please sign in again.", 401);
 
     const expectedCode = process.env.OMNI_ACCESS_CODE;
     if (expectedCode && request.headers.get("x-omni-access-code") !== expectedCode) {
       return fail("This workspace is protected. Add the workspace access code in Settings.", 401);
     }
-    if (!withinRateLimit(authData.user.id)) {
+    if (!withinRateLimit(user.id)) {
       return fail("Too many requests from this connection. Please wait a minute and try again.", 429);
     }
     const body = await request.json();
@@ -270,20 +263,13 @@ export async function POST(request: NextRequest) {
       return fail("Write a message before sending.", 400);
     }
 
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!serviceKey) return fail("Omni AI server storage is not configured. Add SUPABASE_SERVICE_ROLE_KEY in Vercel.", 503);
+    if (!process.env.MONGODB_URI) return fail("Omni AI database is not configured. Add MONGODB_URI in Vercel.", 503);
+    const db = await getMongoDb();
+    const credential = await db.collection("provider_credentials").findOne(
+      { userId: new ObjectId(user.id), provider },
+      { projection: { encrypted_api_key: 1, base_url: 1, model_override: 1 } }
+    );
 
-    const admin = createClient(supabaseUrl, serviceKey, {
-      auth: { persistSession: false, autoRefreshToken: false }
-    });
-    const { data: credential, error: credentialError } = await admin
-      .from("provider_credentials")
-      .select("encrypted_api_key,base_url,model_override")
-      .eq("user_id", authData.user.id)
-      .eq("provider", provider)
-      .maybeSingle();
-
-    if (credentialError) return fail("Could not load your saved API key. Check the provider_credentials table setup.", 503);
     if (!credential?.encrypted_api_key) {
       return fail(`Add your own ${provider} API key in Settings before using this model.`, 403);
     }
