@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt as nodeScrypt } from "node:crypto";
+import { createHash, randomBytes, scrypt as nodeScrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { ObjectId } from "mongodb";
 import type { NextRequest, NextResponse } from "next/server";
@@ -24,7 +24,8 @@ export async function verifyPassword(password: string, stored: string) {
   const [salt, expectedHex] = stored.split(":");
   if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || "")) return false;
   const actual = await scrypt(password, salt, 64) as Buffer;
-  return actual.toString("hex") === expectedHex;
+  const expected = Buffer.from(expectedHex, "hex");
+  return expected.length === actual.length && timingSafeEqual(actual, expected);
 }
 
 export async function createSession(userId: ObjectId, response: NextResponse) {
