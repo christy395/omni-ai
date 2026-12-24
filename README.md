@@ -2,47 +2,57 @@
 
 **One workspace. Every model. Bring your own keys.**
 
-Omni AI is a multi-provider AI chat workspace built with Next.js, React, TypeScript, and Supabase. Each account has its own API keys and private cloud-synced conversation history.
+Omni AI is a multi-provider AI chat workspace built with Next.js, React, TypeScript, and MongoDB Atlas. People create their own Omni AI account, keep private cloud-synced conversations, and connect their own provider API keys.
 
 ## Features
 
-- Email/password account creation and sign-in through Supabase Auth.
+- Email/password registration and sign-in backed by MongoDB.
+- HttpOnly, secure session cookies; only a hash of each session token is stored in MongoDB.
 - Per-account API keys for OpenAI, xAI, Gemini, Z.ai GLM, Anthropic, and a custom Christy AI endpoint.
 - Provider keys are encrypted by the server using AES-256-GCM before being stored.
 - Provider keys are never returned to the browser after saving.
 - Private conversations sync to the signed-in user's account across devices.
-- Existing browser chats are imported when a new account first signs in.
 - Side-by-side model comparison, attachments, and Markdown responses.
 
-Each user creates and pays for their own provider account and API usage. Omni AI does not bundle provider credits.
+Each user supplies their own provider credentials and pays their provider directly. Omni AI does not bundle provider credits.
 
-## Configure Supabase
+## Configure MongoDB Atlas
 
-1. Create a project at [Supabase](https://supabase.com/dashboard).
-2. Open **SQL Editor**, paste the full contents of [supabase/schema.sql](supabase/schema.sql), and run it. This creates the conversation table and the private provider-key table.
-3. Open **Project Settings → API**. Copy the Project URL and the publishable/anon key.
-4. Copy the legacy **service_role JWT key** for server use only (not the publishable/anon key). It must never be exposed with a `NEXT_PUBLIC_` prefix or placed in client-side code.
-5. In **Authentication → URL Configuration**, set the Site URL to your deployed Omni AI URL and add that URL to the allowed redirect URLs.
-6. Configure email confirmation under **Authentication → Providers → Email**. When enabled, users must confirm their email before signing in.
+1. Create a MongoDB Atlas account and a cluster at [MongoDB Atlas](https://www.mongodb.com/atlas/database).
+2. In **Database Access**, create a database user with a strong password. Grant it read/write access to the `omni_ai` database only.
+3. In **Network Access**, allow connections from your deployment. Vercel's serverless functions do not have a single fixed outbound IP on every plan; use Vercel Secure Compute/static egress when available, or Atlas network access that accommodates your deployment. Do not expose the database user credentials.
+4. Choose **Connect → Drivers** and copy the Node.js connection string. Replace the username and password placeholders, and include the database name `omni_ai`.
+5. Add the connection string as the server-only `MONGODB_URI` environment variable in Vercel. Do not prefix it with `NEXT_PUBLIC_`.
+
+Example URI shape (replace every placeholder with your Atlas values):
+
+```text
+mongodb+srv://<database-user>:<database-password>@<cluster-host>/omni_ai?retryWrites=true&w=majority
+```
+
+The app creates its collections and indexes automatically on first database use:
+- `users` — email and password hash.
+- `sessions` — hashed session tokens with automatic expiry.
+- `conversations` — private chat history.
+- `provider_credentials` — per-user encrypted provider keys.
 
 ## Vercel environment variables
 
-Add these four required variables to Vercel. Keep the Supabase service role key and encryption key server-only.
+Add these variables in **Vercel → Project → Settings → Environment Variables**:
 
 | Variable | Purpose |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable/anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only key for private database operations |
+| `MONGODB_URI` | Server-only MongoDB Atlas connection string |
+| `MONGODB_DB` | Optional database name; defaults to `omni_ai` |
 | `OMNI_ENCRYPTION_KEY` | Server-only 32-byte encryption key as 64 hexadecimal characters |
 
-Generate the encryption key on your own computer with:
+Generate the encryption key on your own computer:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Save a secure backup of this value. If you lose or rotate it without re-encrypting saved credentials, users' stored API keys cannot be decrypted. Never commit it to GitHub or share it in chat.
+Save a secure backup of this value. If you lose or rotate it without re-encrypting saved credentials, users' stored provider API keys cannot be decrypted. Never commit it to GitHub or share it in chat.
 
 After adding or changing environment variables, redeploy the Vercel project.
 
@@ -50,15 +60,13 @@ After adding or changing environment variables, redeploy the Vercel project.
 
 Each person must provide their own API key. Omni AI does not share the site owner's provider credentials.
 
-## How users connect providers
-
-1. Sign up or sign in to Omni AI.
+1. Create an account or sign in.
 2. Open **Settings**.
-3. Paste their own API key into the provider's field.
-4. For Christy AI, also enter the base URL for an OpenAI-compatible `/chat/completions` endpoint.
+3. Paste your own provider API key.
+4. For Christy AI, also enter a public HTTPS base URL exposing an OpenAI-compatible `/chat/completions` endpoint.
 5. Save the key and select that provider's model in the chat composer.
 
-Users can replace or remove their own keys at any time. A saved key is not displayed again in the UI. Every chat request must be authenticated and uses the key belonging to that signed-in account. Compare mode uses the saved key for each selected provider.
+Users can replace or remove their own keys at any time. A saved key is not displayed again in the UI. Each chat request authenticates the account session and uses only the key belonging to that account. Compare mode uses a key for each selected provider.
 
 ## Supported provider API endpoints
 
@@ -73,28 +81,35 @@ Model IDs in `lib/models.ts` are examples and may need to be changed to ones sup
 
 ## What gets saved
 
-- Chat titles, selected model IDs, text messages, timestamps, and comparison answers are synced to the user's account.
-- API keys are encrypted before database storage. The app decrypts them only on the server to call the selected provider.
+- Account email and a scrypt password hash; the original password is never stored.
+- Session-token hashes and expiry timestamps; raw session tokens are held in HttpOnly cookies.
+- Chat titles, selected model IDs, text messages, timestamps, and comparison answers.
+- Encrypted provider API keys, provider endpoint settings, and model overrides.
 - Image bytes are not stored in chat history. The saved message records that an image was attached, but the image must be attached again on another device.
 - Text file contents included in a prompt are part of the saved message.
-- Prompts and attachments are sent to the provider selected for that request; review that provider's privacy and retention policy.
 
-## Security design
+Prompts and attachments are sent to the provider selected for that request; review that provider's privacy and retention policy.
 
-- Supabase Auth validates user sessions.
-- Conversation rows use per-user row-level security.
-- The provider-key table has RLS enabled and no anon/authenticated table policies. Only server routes use the service role key, after validating the user's session and scoping database queries to that user ID.
-- AES-256-GCM encryption protects provider keys at rest. The encryption key is stored only in Vercel environment variables.
-- API keys are accepted only by authenticated routes and are never included in GET responses.
+## Security notes
 
-Before opening a public multi-user service widely, add durable rate limiting, usage quotas, abuse monitoring, and provider spend guidance. The current request limiter is in-memory and best-effort on serverless infrastructure.
+- Authentication is handled by server routes; the browser never receives a session token.
+- Session cookies are HttpOnly, SameSite=Lax, and Secure in production.
+- Passwords are hashed with Node.js scrypt.
+- Every conversation and provider-key query is scoped to the authenticated MongoDB user ID.
+- Provider API keys are encrypted at rest with AES-256-GCM and decrypted only on the server for a provider call.
+- The MongoDB URI and encryption key must remain server-only.
+- Add a managed rate limiter, abuse monitoring, account recovery, and usage guidance before opening a large public service. The current chat request limiter is in-memory and best-effort on serverless infrastructure.
+
+## Migration from the old Supabase version
+
+This code no longer connects to Supabase. Existing Supabase accounts, conversations, and provider-key records are not automatically copied into MongoDB. Users will need to create a new Omni AI account unless a separate one-time migration is performed. Do not delete the old Supabase project until any data you need has been exported and verified. Existing API-key ciphertext can only be reused if it was encrypted with the same `OMNI_ENCRYPTION_KEY`.
 
 ## Run locally
 
 ```bash
 npm install
 cp .env.example .env.local
-# Fill in the four required Supabase/encryption values.
+# Fill in MONGODB_URI and OMNI_ENCRYPTION_KEY.
 npm run dev
 ```
 
@@ -107,17 +122,18 @@ Before deployment, run `npm run typecheck` and `npm run build`.
 ```
 app/
   api/
+    auth/
+      login/route.ts
+      logout/route.ts
+      register/route.ts
+      session/route.ts
     chat/route.ts
     conversations/route.ts
     credentials/route.ts
     providers/route.ts
-  globals.css
-  layout.tsx
-  page.tsx
 lib/
+  auth.ts
   crypto.ts
   models.ts
-  supabase.ts
-supabase/
-  schema.sql
+  mongodb.ts
 ```
