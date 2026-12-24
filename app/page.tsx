@@ -43,7 +43,7 @@ const EMPTY_CREDENTIAL_DRAFTS: Record<ProviderId, CredentialDraft> = {
 };
 
 const STORAGE_KEY = "omni-ai-conversations-v1";
-const DEFAULT_MODEL = "gpt-6.2-sol";
+const DEFAULT_MODEL = "gpt-4.1";
 
 function makeId() {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -72,7 +72,7 @@ export default function HomePage() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
-  const [compareModelId, setCompareModelId] = useState("gemini-3.8-flash");
+  const [compareModelId, setCompareModelId] = useState("gemini-2.5-flash");
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
