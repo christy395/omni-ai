@@ -97,6 +97,7 @@ export default function HomePage() {
   const deletedIdsRef = useRef<string[]>([]);
   const [session, setSession] = useState<OmniSession | null>(null);
   const [databaseConfigured, setDatabaseConfigured] = useState(true);
+  const [databaseError, setDatabaseError] = useState("");
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authEmail, setAuthEmail] = useState("");
@@ -112,12 +113,14 @@ export default function HomePage() {
         const data = await response.json().catch(() => ({}));
         if (!mounted) return;
         setDatabaseConfigured(response.ok);
+        setDatabaseError(response.ok ? "" : (typeof data.error === "string" ? data.error : "MongoDB connection failed."));
         if (response.ok) setSession(data.user || null);
         else setSession(null);
       })
       .catch(() => {
         if (!mounted) return;
         setDatabaseConfigured(false);
+        setDatabaseError("Omni AI could not reach the database service. Check the connection and try again.");
         setSession(null);
       })
       .finally(() => { if (mounted) setAuthReady(true); });
@@ -568,7 +571,8 @@ export default function HomePage() {
     return <main className="auth-shell"><div className="auth-card"><div className="auth-mark"><Sparkles size={22} /></div><p className="auth-kicker">OMNI AI WORKSPACE</p><h1>Loading your account</h1><p className="auth-description">Checking your secure sign-in session…</p><div className="auth-spinner"><Loader2 className="spin" size={22} /></div></div></main>;
   }
   if (!databaseConfigured) {
-    return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={22} /></div><p className="auth-kicker">ACCOUNT SETUP REQUIRED</p><h1>Connect your database</h1><p className="auth-description">Add MONGODB_URI to your Vercel environment variables, then redeploy Omni AI.</p><a className="auth-submit auth-link-button" href="https://www.mongodb.com/atlas/database" target="_blank" rel="noreferrer">Open MongoDB Atlas <ArrowUpRight size={16} /></a></section></main>;
+    const authRejected = /rejected|authentication failed|bad auth/i.test(databaseError);
+    return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={22} /></div><p className="auth-kicker">DATABASE CONNECTION</p><h1>{authRejected ? "MongoDB login rejected" : "Database connection issue"}</h1><p className="auth-description">{databaseError || "MongoDB is not connected."}</p><p className="auth-description">{authRejected ? "In MongoDB Atlas → Database Access, reset the database user password. Then replace MONGODB_URI in Vercel with the updated Atlas connection string and redeploy. Encode reserved characters in the password." : "Check that MONGODB_URI is set for Production in Vercel, and that the Atlas cluster is running and allows the connection."} Do not share your connection string or password.</p><a className="auth-submit auth-link-button" href="https://vercel.com/christy395s-projects/omni-ai/settings/environment-variables" target="_blank" rel="noreferrer">Open Vercel environment variables <ArrowUpRight size={16} /></a></section></main>;
   }
   if (!session) {
     return (
