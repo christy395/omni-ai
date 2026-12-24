@@ -58,13 +58,21 @@ export async function GET(request: NextRequest) {
       .sort({ updatedAt: -1 })
       .limit(200)
       .toArray();
-    const conversations = rows.map((row: any) => ({
-      id: row.id,
-      title: row.title,
-      modelId: row.modelId,
-      messages: safeMessages(row.messages),
-      updatedAt: row.updatedAt instanceof Date ? row.updatedAt.getTime() : (Date.parse(row.updatedAt) || Date.now())
-    }));
+    const conversations = rows.map((row: any) => {
+      const parsedDate = typeof row.updatedAt === "string" ? Date.parse(row.updatedAt) : NaN;
+      const updatedAt = row.updatedAt instanceof Date
+        ? row.updatedAt.getTime()
+        : (typeof row.updatedAt === "number" && Number.isFinite(row.updatedAt)
+          ? row.updatedAt
+          : (Number.isFinite(parsedDate) ? parsedDate : Date.now()));
+      return {
+        id: typeof row.id === "string" && row.id ? row.id.slice(0, 100) : new ObjectId().toString(),
+        title: typeof row.title === "string" ? row.title.slice(0, 160) : "New conversation",
+        modelId: typeof row.modelId === "string" ? row.modelId.slice(0, 120) : "gpt-4.1",
+        messages: safeMessages(row.messages),
+        updatedAt
+      };
+    });
     return NextResponse.json({ conversations });
   } catch (error) {
     console.error("Omni AI conversation load error:", error);
