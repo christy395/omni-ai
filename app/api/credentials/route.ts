@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
       .find({ userId: new ObjectId(user.id) })
       .project({ provider: 1, base_url: 1, model_override: 1, _id: 0 })
       .toArray();
-    const saved = new Map(data.map((row: any) => [row.provider, row]));
+    const saved = new Map<string, any>(data.map((row: any) => [String(row.provider), row] as [string, any]));
     const providers = (Object.keys(PROVIDER_NAMES) as ProviderId[]).map((id) => {
       const row = saved.get(id);
       return {
