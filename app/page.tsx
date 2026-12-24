@@ -24,7 +24,23 @@ type ChatMessage = {
   error?: boolean;
 };
 type Conversation = { id: string; title: string; modelId: string; messages: ChatMessage[]; updatedAt: number };
-type ProviderStatus = { id: ProviderId; name: string; configured: boolean; models: { id: string; name: string }[] };
+type ProviderStatus = {
+  id: ProviderId;
+  name: string;
+  configured: boolean;
+  models: { id: string; name: string }[];
+  baseUrl?: string;
+  modelOverride?: string;
+};
+type CredentialDraft = { apiKey: string; baseUrl: string; modelOverride: string };
+const EMPTY_CREDENTIAL_DRAFTS: Record<ProviderId, CredentialDraft> = {
+  openai: { apiKey: "", baseUrl: "", modelOverride: "" },
+  xai: { apiKey: "", baseUrl: "", modelOverride: "" },
+  gemini: { apiKey: "", baseUrl: "", modelOverride: "" },
+  glm: { apiKey: "", baseUrl: "", modelOverride: "" },
+  christy: { apiKey: "", baseUrl: "", modelOverride: "" },
+  anthropic: { apiKey: "", baseUrl: "", modelOverride: "" }
+};
 
 const STORAGE_KEY = "omni-ai-conversations-v1";
 const DEFAULT_MODEL = "gpt-6.2-sol";
@@ -64,6 +80,9 @@ export default function HomePage() {
   const [copiedId, setCopiedId] = useState("");
   const [notice, setNotice] = useState("");
   const [accessCode, setAccessCode] = useState("");
+  const [credentialDrafts, setCredentialDrafts] = useState<Record<ProviderId, CredentialDraft>>(EMPTY_CREDENTIAL_DRAFTS);
+  const [credentialBusy, setCredentialBusy] = useState<ProviderId | "">("");
+  const [credentialNotice, setCredentialNotice] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -108,11 +127,39 @@ export default function HomePage() {
   }, [supabase]);
 
   useEffect(() => {
-    fetch("/api/providers").then((res) => res.ok ? res.json() : null)
-      .then((data) => data?.providers && setProviderStatuses(data.providers))
-      .catch(() => undefined);
     try { setAccessCode(window.localStorage.getItem("omni-ai-access-code") || ""); } catch { /* storage may be unavailable */ }
   }, []);
+
+  useEffect(() => {
+    if (!session) {
+      setProviderStatuses([]);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/credentials", { headers: { Authorization: `Bearer ${session.access_token}` } })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Could not load API key status.");
+        if (!cancelled && Array.isArray(data.providers)) {
+          setProviderStatuses(data.providers);
+          setCredentialDrafts((current) => {
+            const next = { ...current };
+            for (const provider of data.providers as ProviderStatus[]) {
+              next[provider.id] = {
+                ...next[provider.id],
+                baseUrl: provider.baseUrl || next[provider.id].baseUrl,
+                modelOverride: provider.modelOverride || next[provider.id].modelOverride
+              };
+            }
+            return next;
+          });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setCredentialNotice(error instanceof Error ? error.message : "Could not load API key status.");
+      });
+    return () => { cancelled = true; };
+  }, [session]);
 
   useEffect(() => {
     if (!authReady || !supabase) return;
@@ -254,6 +301,88 @@ export default function HomePage() {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
     if (error) setNotice("Could not sign out. Please try again.");
+  }
+
+  async function refreshCredentialStatus() {
+    if (!session) return;
+    const response = await fetch("/api/credentials", {
+      headers: { Authorization: `Bearer ${session.access_token}` }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not refresh API key status.");
+    setProviderStatuses(data.providers || []);
+    setCredentialDrafts((current) => {
+      const next = { ...current };
+      for (const provider of (data.providers || []) as ProviderStatus[]) {
+        next[provider.id] = {
+          ...next[provider.id],
+          baseUrl: provider.baseUrl || next[provider.id].baseUrl,
+          modelOverride: provider.modelOverride || next[provider.id].modelOverride
+        };
+      }
+      return next;
+    });
+  }
+
+  async function saveCredential(provider: ProviderId) {
+    if (!session || credentialBusy) return;
+    const draft = credentialDrafts[provider];
+    setCredentialBusy(provider);
+    setCredentialNotice("");
+    try {
+      const response = await fetch("/api/credentials", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          provider,
+          apiKey: draft.apiKey,
+          ...(provider === "christy" ? { baseUrl: draft.baseUrl, modelOverride: draft.modelOverride } : {})
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not save your API key.");
+      setCredentialDrafts((current) => ({
+        ...current,
+        [provider]: { ...current[provider], apiKey: "" }
+      }));
+      await refreshCredentialStatus();
+      setCredentialNotice(`${PROVIDER_NAMES[provider]} key saved securely. It will not be displayed again.`);
+    } catch (error) {
+      setCredentialNotice(error instanceof Error ? error.message : "Could not save your API key.");
+    } finally {
+      setCredentialBusy("");
+    }
+  }
+
+  async function removeCredential(provider: ProviderId) {
+    if (!session || credentialBusy) return;
+    setCredentialBusy(provider);
+    setCredentialNotice("");
+    try {
+      const response = await fetch("/api/credentials", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ provider })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not remove your API key.");
+      await refreshCredentialStatus();
+      setCredentialDrafts((current) => ({
+        ...current,
+        [provider]: { apiKey: "", baseUrl: "", modelOverride: "" }
+      }));
+      setCredentialNotice(`${PROVIDER_NAMES[provider]} key removed from your account.`);
+    } catch (error) {
+      setCredentialNotice(error instanceof Error ? error.message : "Could not remove your API key.");
+    } finally {
+      setCredentialBusy("");
+    }
   }
 
   function updateConversation(id: string, updater: (conversation: Conversation) => Conversation) {
@@ -665,28 +794,77 @@ export default function HomePage() {
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowSettings(false); }}>
           <section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
             <div className="modal-heading"><div><div className="modal-kicker">WORKSPACE SETTINGS</div><h2 id="settings-title">Connect your AI models</h2><p>Keys are read only by the server. Never paste API keys into chat.</p></div><button className="icon-button" onClick={() => setShowSettings(false)} aria-label="Close settings"><X size={19} /></button></div>
-            <div className="provider-list">
+            <div className="provider-list credential-list">
               {providerStatuses.map((provider) => (
-                <div className="provider-card" key={provider.id}>
-                  <div className={`provider-logo provider-${provider.id}`}>{provider.id === "openai" ? "O" : provider.id === "xai" ? "X" : provider.id === "gemini" ? "✦" : provider.id === "glm" ? "智" : provider.id === "christy" ? "C" : "A"}</div>
-                  <div className="provider-copy"><strong>{provider.name}</strong><span>{provider.models.map((model) => model.name).join(" · ")}</span></div>
-                  <span className={`provider-state ${provider.configured ? "connected" : ""}`}><i></i>{provider.configured ? "Connected" : "Not set up"}</span>
-                </div>
+                <form className="credential-card" key={provider.id} onSubmit={(event) => { event.preventDefault(); void saveCredential(provider.id); }}>
+                  <div className="credential-heading">
+                    <div className={`provider-logo provider-${provider.id}`}>{provider.id === "openai" ? "O" : provider.id === "xai" ? "X" : provider.id === "gemini" ? "✦" : provider.id === "glm" ? "智" : provider.id === "christy" ? "C" : "A"}</div>
+                    <div className="provider-copy">
+                      <strong>{provider.name}</strong>
+                      <span>{provider.models.map((model) => model.name).join(" · ")}</span>
+                    </div>
+                    <span className={`provider-state ${provider.configured ? "connected" : ""}`}><i></i>{provider.configured ? "Key saved" : "Key required"}</span>
+                  </div>
+                  <label className="credential-label">Your API key
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={credentialDrafts[provider.id].apiKey}
+                      onChange={(event) => setCredentialDrafts((current) => ({
+                        ...current,
+                        [provider.id]: { ...current[provider.id], apiKey: event.target.value }
+                      }))}
+                      placeholder={provider.configured ? "Saved securely — enter a new key to replace" : "Paste your provider API key"}
+                    />
+                  </label>
+                  {provider.id === "christy" && (
+                    <>
+                      <label className="credential-label">Your Christy AI API base URL
+                        <input
+                          type="url"
+                          value={credentialDrafts.christy.baseUrl}
+                          onChange={(event) => setCredentialDrafts((current) => ({
+                            ...current,
+                            christy: { ...current.christy, baseUrl: event.target.value }
+                          }))}
+                          placeholder="https://your-api.example.com/v1"
+                        />
+                      </label>
+                      <label className="credential-label">Model ID (optional)
+                        <input
+                          type="text"
+                          value={credentialDrafts.christy.modelOverride}
+                          onChange={(event) => setCredentialDrafts((current) => ({
+                            ...current,
+                            christy: { ...current.christy, modelOverride: event.target.value }
+                          }))}
+                          placeholder="christy-ai-1-nano"
+                        />
+                      </label>
+                      <p className="credential-hint">The base URL must expose an OpenAI-compatible /chat/completions endpoint.</p>
+                    </>
+                  )}
+                  <div className="credential-actions">
+                    <button className="credential-save" type="submit" disabled={credentialBusy !== "" || (!credentialDrafts[provider.id].apiKey.trim() && !provider.configured)}>
+                      {credentialBusy === provider.id ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                      {provider.configured ? "Update key" : "Save my key"}
+                    </button>
+                    {provider.configured && <button className="credential-remove" type="button" disabled={credentialBusy !== ""} onClick={() => void removeCredential(provider.id)}>Remove key</button>}
+                  </div>
+                </form>
               ))}
             </div>
+            {credentialNotice && <div className="credential-notice"><AlertCircle size={14} />{credentialNotice}</div>}
             <div className="setup-instructions">
-              <div className="setup-title"><ShieldCheck size={17} /> Add keys in your hosting dashboard</div>
-              <p>Open your deployment's environment variables and add the entries below. Then redeploy the app.</p>
-              <label className="access-code-field">Workspace access code (when OMNI_ACCESS_CODE is set)
-              <input type="password" autoComplete="current-password" value={accessCode} onChange={(event) => { setAccessCode(event.target.value); try { window.localStorage.setItem("omni-ai-access-code", event.target.value); } catch { /* storage disabled */ } }} placeholder="Enter your shared access code" />
-            </label>
-            <div className="env-list">
-                <code>OPENAI_API_KEY</code><code>GEMINI_API_KEY</code><code>GLM_API_KEY</code><code>ANTHROPIC_API_KEY</code>
-                <code>CHRISTY_AI_API_KEY</code><code>CHRISTY_AI_BASE_URL</code><code>OMNI_ACCESS_CODE</code>
-              </div>
-              <a href="https://github.com/christy395/omni-ai#setup" target="_blank" rel="noreferrer">Read setup guide <ArrowUpRight size={14} /></a>
+              <div className="setup-title"><ShieldCheck size={17} /> Bring your own API key</div>
+              <p>Each account uses its own provider key and pays the provider directly. Omni AI encrypts keys before storing them. Keys are never shown back in the browser.</p>
+              <p className="credential-hint">Your key is only sent to the provider you select when you send a message. Compare mode uses a key for each selected provider.</p>
+              <label className="access-code-field">Additional workspace access code (optional)
+                <input type="password" autoComplete="current-password" value={accessCode} onChange={(event) => { setAccessCode(event.target.value); try { window.localStorage.setItem("omni-ai-access-code", event.target.value); } catch { /* storage disabled */ } }} placeholder="Only needed if the workspace owner enabled one" />
+              </label>
+              <a href="https://github.com/christy395/omni-ai#bring-your-own-key" target="_blank" rel="noreferrer">Read API key and privacy guide <ArrowUpRight size={14} /></a>
             </div>
-            <div className="modal-footer"><span>{configuredCount} of {providerStatuses.length || 5} providers configured</span><button onClick={() => { setShowSettings(false); fetch("/api/providers").then((res) => res.json()).then((data) => setProviderStatuses(data.providers || [])).catch(() => undefined); }}>Refresh status</button></div>
+            <div className="modal-footer"><span>{configuredCount} of {providerStatuses.length} providers have your keys</span><button onClick={() => { void refreshCredentialStatus().catch((error) => setCredentialNotice(error.message)); }}>Refresh status</button></div>
           </section>
         </div>
       )}
