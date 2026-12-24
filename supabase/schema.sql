@@ -67,3 +67,6 @@ create index if not exists provider_credentials_user_idx
 alter table public.provider_credentials enable row level security;
 revoke all on public.provider_credentials from anon, authenticated;
 grant all on public.provider_credentials to service_role;
+
+// Intentionally no client-facing policies for provider_credentials.
+// Server endpoints use a validated user session and the server-only service role key.
