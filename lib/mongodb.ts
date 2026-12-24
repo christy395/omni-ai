@@ -15,9 +15,12 @@ export async function getMongoDb(): Promise<Db> {
   let clientPromise = global.omniMongoClientPromise;
   if (!clientPromise) {
     clientPromise = new MongoClient(uri, {
+      // Atlas can publish both IPv4 and IPv6 addresses. Vercel serverless
+      // functions use IPv4 here to avoid an address-family TLS connection failure.
+      family: 4,
       maxPoolSize: 10,
       minPoolSize: 0,
-      serverSelectionTimeoutMS: 10000
+      serverSelectionTimeoutMS: 15000
     }).connect();
     global.omniMongoClientPromise = clientPromise;
     clientPromise.catch(() => {
