@@ -16,9 +16,10 @@ function fail(message: string, status = 400) {
 async function getContext(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publicKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!url || !publicKey || !serviceKey || !token) return null;
+  if (!url || !publicKey || !token) return null;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) return null;
 
   const authClient = createClient(url, publicKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await authClient.auth.getUser(token);
@@ -44,6 +45,7 @@ function isSafeHttpsUrl(value: string) {
 }
 
 export async function GET(request: NextRequest) {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return fail("Omni AI server setup is incomplete. Add SUPABASE_SERVICE_ROLE_KEY in Vercel.", 503);
   const context = await getContext(request);
   if (!context) return fail("Please sign in again to manage your API keys.", 401);
   if (!process.env.OMNI_ENCRYPTION_KEY) return fail("Omni AI's server encryption key is not configured yet.", 503);
@@ -71,6 +73,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return fail("Omni AI server setup is incomplete. Add SUPABASE_SERVICE_ROLE_KEY in Vercel.", 503);
   const context = await getContext(request);
   if (!context) return fail("Please sign in again to save your API key.", 401);
   if (!process.env.OMNI_ENCRYPTION_KEY) return fail("Omni AI's server encryption key is not configured yet.", 503);
@@ -127,6 +130,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return fail("Omni AI server setup is incomplete. Add SUPABASE_SERVICE_ROLE_KEY in Vercel.", 503);
   const context = await getContext(request);
   if (!context) return fail("Please sign in again to remove your API key.", 401);
   const body = await request.json().catch(() => null);
