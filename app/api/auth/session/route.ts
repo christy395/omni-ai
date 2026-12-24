@@ -6,8 +6,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  if (!process.env.MONGODB_URI) {
-    return NextResponse.json({ error: "MONGODB_URI is missing from the Vercel production environment.", code: "MONGODB_URI_MISSING" }, { status: 503 });
+  const hasMongoUri = Boolean(process.env.MONGODB_URI_MONGODB_URI || process.env.MONGODB_URI);
+  if (!hasMongoUri) {
+    return NextResponse.json({ error: "Connect the Vercel MongoDB integration or set MONGODB_URI for the Production environment.", code: "MONGODB_URI_MISSING" }, { status: 503 });
   }
   try {
     const db = await getMongoDb();
