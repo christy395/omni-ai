@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { decryptProviderKey } from "@/lib/crypto";
 import { MODELS, type ProviderId } from "@/lib/models";
 
 export const runtime = "nodejs";
@@ -28,38 +29,15 @@ function withinRateLimit(userId: string) {
   return true;
 }
 
-function envFor(provider: ProviderId): { key?: string; base?: string; model?: string } {
+function defaultBaseFor(provider: ProviderId): string | undefined {
   switch (provider) {
-    case "openai":
-      return {
-        key: process.env.OPENAI_API_KEY,
-        base: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
-        model: process.env.OPENAI_MODEL
-      };
-    case "xai":
-      return {
-        key: process.env.XAI_API_KEY,
-        base: (process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(/\/$/, ""),
-        model: undefined
-      };
-    case "glm":
-      return {
-        key: process.env.GLM_API_KEY,
-        base: (process.env.GLM_BASE_URL || "https://api.z.ai/api/paas/v4").replace(/\/$/, ""),
-        model: process.env.GLM_MODEL
-      };
-    case "christy":
-      return {
-        key: process.env.CHRISTY_AI_API_KEY,
-        base: (process.env.CHRISTY_AI_BASE_URL || "").replace(/\/$/, ""),
-        model: process.env.CHRISTY_AI_MODEL
-      };
+    case "openai": return "https://api.openai.com/v1";
+    case "xai": return "https://api.x.ai/v1";
+    case "glm": return "https://api.z.ai/api/paas/v4";
     case "gemini":
-      return { key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL };
-    case "anthropic":
-      return { key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL };
-    default:
-      return {};
+    case "anthropic": return undefined;
+    case "christy": return undefined;
+    default: return undefined;
   }
 }
 
@@ -292,9 +270,36 @@ export async function POST(request: NextRequest) {
       return fail("Write a message before sending.", 400);
     }
 
-    const config = envFor(provider);
-    if (!config.key) return fail(`${provider} is not configured yet. Add its API key in your deployment environment variables.`, 503);
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!serviceKey) return fail("Omni AI server storage is not configured. Add SUPABASE_SERVICE_ROLE_KEY in Vercel.", 503);
 
+    const admin = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    const { data: credential, error: credentialError } = await admin
+      .from("provider_credentials")
+      .select("encrypted_api_key,base_url,model_override")
+      .eq("user_id", authData.user.id)
+      .eq("provider", provider)
+      .maybeSingle();
+
+    if (credentialError) return fail("Could not load your saved API key. Check the provider_credentials table setup.", 503);
+    if (!credential?.encrypted_api_key) {
+      return fail(`Add your own ${provider} API key in Settings before using this model.`, 403);
+    }
+
+    let apiKey: string;
+    try {
+      apiKey = decryptProviderKey(credential.encrypted_api_key);
+    } catch {
+      return fail("Your saved API key could not be decrypted. The server encryption key may have changed.", 503);
+    }
+
+    const config = {
+      key: apiKey,
+      base: credential.base_url || defaultBaseFor(provider),
+      model: credential.model_override || undefined
+    };
     const resolvedModel = provider === "christy" ? (config.model || model) : model;
     let answer: string;
 
