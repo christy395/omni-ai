@@ -140,6 +140,8 @@ export default function HomePage() {
   useEffect(() => {
     if (!session) {
       setProviderStatuses(PROVIDER_CATALOG);
+      setCredentialDrafts(EMPTY_CREDENTIAL_DRAFTS);
+      setCredentialNotice("");
       return;
     }
     let cancelled = false;
@@ -204,20 +206,18 @@ export default function HomePage() {
           }
         }
         if (!saved.length) saved = [newConversation()];
+        // Once this account's cloud history is loaded, discard the legacy browser copy.
+        // This prevents chats from being imported into another account on a shared device.
+        try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* storage may be unavailable */ }
         if (!cancelled) {
           setConversations(saved);
           setActiveId(saved[0]?.id || "");
           setReady(true);
         }
       } catch (error) {
-        let backup: Conversation[] = [];
-        try {
-          const raw = window.localStorage.getItem(STORAGE_KEY);
-          const parsed = raw ? JSON.parse(raw) : [];
-          if (Array.isArray(parsed)) backup = parsed.slice(0, 200);
-        } catch { /* No local backup. */ }
         if (!cancelled) {
-          const fallback = backup.length ? backup : [newConversation()];
+          // Do not copy local browser data into an account unless the cloud import succeeds.
+          const fallback = [newConversation()];
           setConversations(fallback);
           setActiveId(fallback[0].id);
           setNotice(error instanceof Error ? error.message : "Cloud chat storage is unavailable. Check Supabase setup.");
