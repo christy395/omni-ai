@@ -46,6 +46,10 @@ Save a secure backup of this value. If you lose or rotate it without re-encrypti
 
 After adding or changing environment variables, redeploy the Vercel project.
 
+## Bring your own API key
+
+Each person must provide their own API key. Omni AI does not share the site owner's provider credentials.
+
 ## How users connect providers
 
 1. Sign up or sign in to Omni AI.
