@@ -309,3 +309,22 @@ a { color: inherit; }
 .auth-privacy{font-size:10px;line-height:1.6;text-align:center;color:#777d98;margin:17px 0 0}
 .auth-spinner{display:flex;justify-content:center;color:#a99aff;padding:14px}
 @media(max-width:520px){.auth-card{padding:30px 23px;border-radius:20px}.auth-card h1{font-size:27px}}
+
+/* Per-account bring-your-own API keys */
+.credential-list{display:grid;grid-template-columns:1fr;gap:12px;margin-top:18px}
+.credential-card{display:grid;gap:12px;padding:15px;border:1px solid rgba(255,255,255,.08);border-radius:15px;background:rgba(15,16,29,.76)}
+.credential-heading{display:flex;align-items:center;gap:11px;min-width:0}
+.credential-heading .provider-copy{flex:1;min-width:0}
+.credential-heading .provider-copy span{display:block;white-space:normal;line-height:1.4}
+.credential-label{display:grid;gap:7px;color:#c6c8da;font-size:11px;font-weight:700}
+.credential-label input{width:100%;height:42px;border:1px solid rgba(160,162,194,.2);border-radius:10px;background:#0a0b15;color:#f7f7ff;padding:0 12px;outline:none;font-size:12px}
+.credential-label input:focus{border-color:#8d7df5;box-shadow:0 0 0 3px rgba(141,125,245,.12)}
+.credential-hint{font-size:11px;line-height:1.55;color:#8b91aa;margin:0}
+.credential-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.credential-save,.credential-remove{min-height:34px;padding:0 12px;border-radius:9px;font-size:11px;font-weight:750;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.credential-save{border:1px solid rgba(151,132,255,.35);background:rgba(125,101,236,.2);color:#ded8ff}
+.credential-remove{border:1px solid rgba(255,116,116,.22);background:rgba(255,90,90,.07);color:#ffaaaa}
+.credential-notice{display:flex;align-items:flex-start;gap:8px;margin:12px 0;padding:11px 12px;border:1px solid rgba(128,178,255,.2);border-radius:10px;background:rgba(91,132,235,.08);font-size:11px;line-height:1.5;color:#c9d9ff}
+.settings-modal{max-height:min(88dvh,860px);overflow-y:auto}
+.setup-instructions{margin-top:16px}
+@media(max-width:620px){.credential-heading{flex-wrap:wrap}.credential-heading .provider-state{margin-left:auto}.credential-actions>*{flex:1}}
