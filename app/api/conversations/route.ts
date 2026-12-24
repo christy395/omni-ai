@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     if (deletedIds.length) {
       await db.collection("conversations").deleteMany({
         userId,
-        id: { $in: deletedIds.map((id) => id.slice(0, 100)) }
+        id: { $in: deletedIds.map((id: string) => id.slice(0, 100)) }
       });
     }
     return NextResponse.json({ saved: operations.length, deleted: deletedIds.length });
