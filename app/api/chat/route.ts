@@ -263,7 +263,9 @@ export async function POST(request: NextRequest) {
       return fail("Write a message before sending.", 400);
     }
 
-    if (!process.env.MONGODB_URI) return fail("Omni AI database is not configured. Add MONGODB_URI in Vercel.", 503);
+    if (!(process.env.MONGODB_URI_MONGODB_URI || process.env.MONGODB_URI)) {
+      return fail("Omni AI database is not configured. Connect the Vercel MongoDB integration or add MONGODB_URI in Vercel.", 503);
+    }
     const db = await getMongoDb();
     const credential = await db.collection("provider_credentials").findOne(
       { userId: new ObjectId(user.id), provider },
