@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ObjectId } from "mongodb";
 import { getMongoDb } from "@/lib/mongodb";
 import { createSession, hashPassword, isValidEmail } from "@/lib/auth";
 
@@ -15,7 +16,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Use a password between 8 and 128 characters." }, { status: 400 });
     }
     const db = await getMongoDb();
-    const userId = new (await import("mongodb")).ObjectId();
+    const userId = new ObjectId();
     const now = new Date();
     try {
       await db.collection("users").insertOne({
