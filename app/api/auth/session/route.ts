@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   if (!process.env.MONGODB_URI) {
-    return NextResponse.json({ error: "MongoDB is not configured. Add MONGODB_URI in Vercel." }, { status: 503 });
+    return NextResponse.json({ error: "MONGODB_URI is missing from the Vercel production environment.", code: "MONGODB_URI_MISSING" }, { status: 503 });
   }
   try {
     const db = await getMongoDb();
@@ -16,6 +16,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ user });
   } catch (error) {
     console.error("Omni AI session check failed:", error);
-    return NextResponse.json({ error: "Session storage is unavailable." }, { status: 503 });
+    const errorText = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    const authFailure = /bad auth|authentication failed/i.test(errorText);
+    return NextResponse.json({
+      error: authFailure
+        ? "MongoDB Atlas rejected the database username or password in MONGODB_URI."
+        : "MONGODB_URI is present, but MongoDB could not complete the connection. Check the Atlas cluster and Network Access settings.",
+      code: authFailure ? "MONGODB_AUTH_FAILED" : "MONGODB_CONNECTION_FAILED"
+    }, { status: 503 });
   }
 }
