@@ -12,12 +12,18 @@ let indexPromise: Promise<void> | undefined;
 
 export async function getMongoDb(): Promise<Db> {
   if (!uri) throw new Error("MongoDB is not configured. Add MONGODB_URI in Vercel.");
-  const clientPromise = global.omniMongoClientPromise ?? new MongoClient(uri, {
-    maxPoolSize: 10,
-    minPoolSize: 0,
-    serverSelectionTimeoutMS: 10000
-  }).connect();
-  global.omniMongoClientPromise = clientPromise;
+  let clientPromise = global.omniMongoClientPromise;
+  if (!clientPromise) {
+    clientPromise = new MongoClient(uri, {
+      maxPoolSize: 10,
+      minPoolSize: 0,
+      serverSelectionTimeoutMS: 10000
+    }).connect();
+    global.omniMongoClientPromise = clientPromise;
+    clientPromise.catch(() => {
+      if (global.omniMongoClientPromise === clientPromise) global.omniMongoClientPromise = undefined;
+    });
+  }
   const client = await clientPromise;
   const db = client.db(databaseName);
 
@@ -29,7 +35,10 @@ export async function getMongoDb(): Promise<Db> {
       db.collection("conversations").createIndex({ userId: 1, id: 1 }, { unique: true }),
       db.collection("conversations").createIndex({ userId: 1, updatedAt: -1 }),
       db.collection("provider_credentials").createIndex({ userId: 1, provider: 1 }, { unique: true })
-    ]).then(() => undefined);
+    ]).then(() => undefined).catch((error) => {
+      indexPromise = undefined;
+      throw error;
+    });
   }
   await indexPromise;
   return db;
